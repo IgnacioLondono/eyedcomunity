@@ -36,6 +36,7 @@ import {
   interactionMode,
   listSeats,
   roomMap,
+  voiceStandPosition,
   zoneAt,
 } from "@/lib/rooms/map";
 import {
@@ -105,7 +106,20 @@ type ActionMode = {
 
 const POS_SYNC_MS = 80;
 const HTTP_BACKUP_MS = 3500;
-const VOICE_SYNC_MS = 2800;
+const VOICE_SYNC_MS = 2200;
+/** Grace para no sacar gente del mapa/conteo si Discord omite 1–2 ticks. */
+const VOICE_GRACE_MS = 10000;
+
+type VoiceStickyEntry = {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  channelId: string;
+  channelName: string | null;
+  discordMuted: boolean;
+  micOn: boolean;
+  lastSeenAt: number;
+};
 
 const ACTION_ICONS: Record<string, LucideIcon> = {
   swim: Waves,
@@ -296,6 +310,13 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const selfMuteLock = useRef(false);
   const roomsServerMute = useRef(false);
   const muteBusy = useRef(false);
+  const voiceRosterRef = useRef(new Map<string, VoiceStickyEntry>());
+  const selfVoiceStickyRef = useRef({
+    inVoice: false,
+    channelId: null as string | null,
+    channelName: null as string | null,
+    lastSeenAt: 0,
+  });
   const cameraRef = useRef({
     close: false,
     zoom: 1,
@@ -1137,7 +1158,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           seatFacing: s.sitting?.facing || s.mode?.facing || null,
           walking: s.walking && !s.sitting && !s.mode,
         },
-      ].sort((a, b) => a.sortY - b.sortY || a.y - b.y);
+      ].sort((a, b) => a.sortY - b.sortY || a.y - b.y || a.name.localeCompare(b.name));
 
       for (const actor of actors) drawAvatar(actor, time);
 
@@ -1245,9 +1266,16 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     };
 
     const applyVoice = (data: PresenceResponse) => {
+      const now = performance.now();
       const selfVoice = data.voice?.self || null;
-      const inVoice = Boolean(data.voice?.inVoice && selfVoice);
-      if (selfVoice) {
+      const stickySelf = selfVoiceStickyRef.current;
+      const roster = voiceRosterRef.current;
+
+      if (selfVoice?.channelId) {
+        stickySelf.inVoice = true;
+        stickySelf.channelId = selfVoice.channelId;
+        stickySelf.channelName = selfVoice.channelName || stickySelf.channelName;
+        stickySelf.lastSeenAt = now;
         const discordMuted = !selfVoice.micOn || selfVoice.muted || selfVoice.deafened;
         const onlySelfMute = Boolean(selfVoice.selfMuted) && !selfVoice.serverMuted && !roomsServerMute.current;
         selfMuteLock.current = onlySelfMute;
@@ -1257,60 +1285,142 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           stateRef.current.micOn = false;
           stateRef.current.speaking = false;
         } else if (!muteBusy.current) {
-          // Si Discord ya no está muteado, alinea el anillo.
           stateRef.current.micOn = true;
         }
-      } else {
+        roster.set(viewer.id, {
+          userId: viewer.id,
+          displayName: viewer.name,
+          avatarUrl: viewer.image,
+          channelId: selfVoice.channelId,
+          channelName: selfVoice.channelName || null,
+          discordMuted,
+          micOn: !discordMuted,
+          lastSeenAt: now,
+        });
+      } else if (stickySelf.inVoice && now - stickySelf.lastSeenAt > VOICE_GRACE_MS) {
+        stickySelf.inVoice = false;
+        stickySelf.channelId = null;
+        stickySelf.channelName = null;
         selfMuteLock.current = false;
         roomsServerMute.current = false;
       }
 
-      const focusId = selfVoice?.channelId || data.voice?.focusChannelId || null;
+      const inVoice = stickySelf.inVoice;
+      const focusId = stickySelf.channelId
+        || selfVoice?.channelId
+        || data.voice?.focusChannelId
+        || null;
       const incoming = data.peers || [];
-      const voiceById = new Map(
-        incoming.filter((peer) => !peer.voiceOnly).map((peer) => [peer.userId, peer]),
-      );
-      // Mapa Rooms (WS) + fantasmas SOLO de tu canal Discord.
+
+      // Actualiza roster sticky solo con gente de TU canal.
+      for (const peer of incoming) {
+        if (!(peer.inVoice || peer.voiceOnly)) continue;
+        if (!focusId || peer.channelId !== focusId) continue;
+        roster.set(peer.userId, {
+          userId: peer.userId,
+          displayName: peer.displayName,
+          avatarUrl: peer.avatarUrl,
+          channelId: peer.channelId || focusId,
+          channelName: peer.channelName || stickySelf.channelName,
+          discordMuted: Boolean(peer.discordMuted),
+          micOn: peer.discordMuted ? false : peer.micOn,
+          lastSeenAt: now,
+        });
+      }
+
+      for (const [userId, entry] of roster) {
+        if (focusId && entry.channelId !== focusId) {
+          roster.delete(userId);
+          continue;
+        }
+        if (now - entry.lastSeenAt > VOICE_GRACE_MS) roster.delete(userId);
+      }
+
+      const previousById = new Map(stateRef.current.peers.map((peer) => [peer.userId, peer]));
+      // Mapa Rooms (WS): marca inVoice con roster sticky (no con un poll flaky).
       let next: LivePeer[] = stateRef.current.peers
         .filter((peer) => !peer.voiceOnly)
         .map((peer) => {
-          const voicePeer = voiceById.get(peer.userId);
-          if (!voicePeer) {
+          const sticky = roster.get(peer.userId);
+          if (sticky && focusId && sticky.channelId === focusId) {
             return {
               ...peer,
-              inVoice: false,
+              inVoice: true,
               voiceOnly: false,
-              channelId: null,
-              channelName: null,
-              discordMuted: false,
+              channelId: sticky.channelId,
+              channelName: sticky.channelName,
+              discordMuted: sticky.discordMuted,
+              micOn: sticky.discordMuted ? false : peer.micOn,
+              speaking: sticky.discordMuted ? false : peer.speaking,
             };
           }
           return {
             ...peer,
-            inVoice: Boolean(voicePeer.inVoice),
+            inVoice: false,
             voiceOnly: false,
-            channelId: voicePeer.channelId ?? null,
-            channelName: voicePeer.channelName ?? null,
-            discordMuted: Boolean(voicePeer.discordMuted),
-            micOn: voicePeer.discordMuted ? false : peer.micOn,
-            speaking: voicePeer.discordMuted ? false : peer.speaking,
+            channelId: null,
+            channelName: null,
+            discordMuted: false,
           };
         });
+
       if (inVoice && focusId) {
-        for (const peer of incoming) {
-          if (!peer.voiceOnly) continue;
-          if (peer.channelId && peer.channelId !== focusId) continue;
-          next = upsertLivePeer(next, { ...peer, voiceOnly: true });
+        const seen = new Set(next.map((peer) => peer.userId));
+        for (const sticky of roster.values()) {
+          if (sticky.userId === viewer.id) continue;
+          if (sticky.channelId !== focusId) continue;
+          if (seen.has(sticky.userId)) continue;
+          const prev = previousById.get(sticky.userId);
+          if (prev) {
+            prev.displayName = sticky.displayName;
+            if (sticky.avatarUrl && sticky.avatarUrl !== prev.avatarUrl) prev.avatarUrl = sticky.avatarUrl;
+            prev.inVoice = true;
+            prev.voiceOnly = true;
+            prev.channelId = sticky.channelId;
+            prev.channelName = sticky.channelName;
+            prev.discordMuted = sticky.discordMuted;
+            prev.micOn = sticky.micOn;
+            next.push(prev);
+          } else {
+            const spot = voiceStandPosition(sticky.userId);
+            next = upsertLivePeer(next, {
+              userId: sticky.userId,
+              displayName: sticky.displayName,
+              avatarUrl: sticky.avatarUrl,
+              x: spot.x,
+              y: spot.y,
+              facing: 1,
+              sitting: false,
+              seatKey: null,
+              speaking: false,
+              micOn: sticky.micOn,
+              zoneId: "hall",
+              updatedAt: new Date().toISOString(),
+              inVoice: true,
+              voiceOnly: true,
+              channelId: sticky.channelId,
+              channelName: sticky.channelName,
+              discordMuted: sticky.discordMuted,
+            });
+          }
+          seen.add(sticky.userId);
         }
       }
+
       stateRef.current.inVoice = inVoice;
       stateRef.current.focusChannelId = focusId;
       stateRef.current.peers = next;
       publishUiPeers();
 
-      const rawName = (data.voice?.focusChannelName || selfVoice?.channelName || "").replace(/^#/, "");
+      const rawName = (
+        stickySelf.channelName
+        || data.voice?.focusChannelName
+        || selfVoice?.channelName
+        || ""
+      ).replace(/^#/, "");
       const channelLabel = rawName.replace(/[^\p{L}\p{N}\s\-_.]/gu, "").trim() || (rawName ? "voz" : "");
-      const liveCount = inVoice ? Math.max(1, data.voice?.liveCount || 1) : 0;
+      // Conteo sticky: no bajar si Discord omite gente un par de polls.
+      const liveCount = inVoice ? Math.max(1, roster.size) : 0;
       setHud((current) => ({
         ...current,
         micOn: stateRef.current.micOn,
@@ -1433,9 +1543,24 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             } else if (message.type === "rooms.toggles" && message.toggles) {
               stateRef.current.toggles = { ...stateRef.current.toggles, ...message.toggles };
             } else if ((message.type === "rooms.leave" || message.type === "leave") && message.userId) {
-              stateRef.current.peers = stateRef.current.peers.filter((peer) => (
-                peer.userId !== message.userId || peer.voiceOnly
-              ));
+              const sticky = voiceRosterRef.current.get(message.userId);
+              const keepAsGhost = Boolean(
+                sticky
+                && stateRef.current.inVoice
+                && sticky.channelId
+                && sticky.channelId === stateRef.current.focusChannelId,
+              );
+              if (keepAsGhost) {
+                stateRef.current.peers = stateRef.current.peers.map((peer) => (
+                  peer.userId === message.userId
+                    ? { ...peer, voiceOnly: true, inVoice: true }
+                    : peer
+                ));
+              } else {
+                stateRef.current.peers = stateRef.current.peers.filter((peer) => (
+                  peer.userId !== message.userId || peer.voiceOnly
+                ));
+              }
               publishUiPeers();
             }
           } catch {
