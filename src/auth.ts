@@ -38,6 +38,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Discord({
       clientId: discordClientId,
       clientSecret: discordClientSecret,
+      // Discord envía iss=https://discord.com; sin issuer Auth.js espera https://authjs.dev
+      issuer: "https://discord.com",
       authorization: { params: { scope: "identify guilds" } },
     }),
   ],
@@ -55,7 +57,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (!userId) return false;
 
       const botMembership = await verifyWithEyedBot(userId);
-      if (botMembership !== null) return botMembership;
+      if (botMembership === true) return true;
       if (!account?.access_token || !guildId) return false;
 
       const response = await fetch("https://discord.com/api/v10/users/@me/guilds", {

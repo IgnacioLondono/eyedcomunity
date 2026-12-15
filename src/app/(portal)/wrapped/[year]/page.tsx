@@ -33,8 +33,23 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
   const favoriteMonth = monthly.reduce((best, month) => month.messages > best.messages ? month : best, monthly[0]);
   const persona = voiceHours >= 100
     ? { name: "Alma de la llamada", text: "Siempre hay una buena conversación cuando apareces.", icon: Clock3 }
-    : { name: "Voz de la comunidad", text: "Tus mensajes mantuvieron vivo cada rincón del servidor.", icon: MessageCircle };
+    : wrapped.lifetime.level >= 20
+      ? { name: "Veterano del servidor", text: "Tu nivel refleja horas reales en EyedComun.", icon: Star }
+      : { name: "Voz de la comunidad", text: "Tus mensajes mantuvieron vivo cada rincón del servidor.", icon: MessageCircle };
   const PersonaIcon = persona.icon;
+  const cardProps = {
+    year: wrapped.year,
+    displayName: wrapped.user.displayName,
+    avatarUrl: wrapped.user.avatarUrl,
+    messages: wrapped.stats.messages,
+    voiceHours,
+    activeDays: wrapped.stats.activeDays,
+    rank: wrapped.stats.rank,
+    xpEarned: wrapped.stats.xpEarned,
+    level: wrapped.lifetime.level,
+    lifetimeXp: wrapped.lifetime.xp,
+    personaName: persona.name,
+  };
 
   return (
     <div className="wrapped">
@@ -44,27 +59,33 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
         <div className="wrapped-avatar-orbit">
           <i /><i />
           {wrapped.user.avatarUrl ? (
-            <Image src={wrapped.user.avatarUrl} alt="" width={104} height={104} className="avatar wrapped-avatar" />
+            <Image src={wrapped.user.avatarUrl} alt="" width={128} height={128} className="avatar wrapped-avatar" priority />
           ) : <span className="avatar wrapped-avatar avatar-fallback" />}
+          <strong className="wrapped-level-badge">Nivel {wrapped.lifetime.level}</strong>
         </div>
         <h1>Este fue el año de<br /><em>{wrapped.user.displayName}</em></h1>
-        <p>Una historia escrita entre mensajes, llamadas y momentos dentro de EyedComun.</p>
-        <WrappedActions
-          year={wrapped.year}
-          displayName={wrapped.user.displayName}
-          messages={wrapped.stats.messages}
-          voiceHours={voiceHours}
-          activeDays={wrapped.stats.activeDays}
-          rank={wrapped.stats.rank}
-          xpEarned={wrapped.stats.xpEarned}
-          personaName={persona.name}
-        />
+        <p>
+          Historia real de actividad en EyedComun, con tu nivel sincronizado desde EyedBot
+          y el servidor de Discord.
+        </p>
+        <WrappedActions {...cardProps} />
         {!wrapped.finalized && (
           <div className="history-notice">
             <CalendarDays size={17} />
             Cobertura {wrapped.dataFrom && wrapped.dataTo ? `${wrapped.dataFrom} — ${wrapped.dataTo}` : "aún sin datos"} · {wrapped.timezone}.
           </div>
         )}
+      </section>
+
+      <section className="wrapped-opening wrapped-level-panel">
+        <span className="eyebrow">Niveles del servidor</span>
+        <h2>Tu progreso vivo.<br />El mismo del panel y de Discord.</h2>
+        <div className="wrapped-glance">
+          <div><Star /><strong>{wrapped.lifetime.level}</strong><span>nivel actual</span></div>
+          <div><Zap /><strong>{wrapped.lifetime.xp.toLocaleString("es")}</strong><span>XP total</span></div>
+          <div><Trophy /><strong>#{wrapped.stats.rank || "—"}</strong><span>ranking {wrapped.year}</span></div>
+          <div><Flame /><strong>{wrapped.stats.xpEarned.toLocaleString("es")}</strong><span>XP en {wrapped.year}</span></div>
+        </div>
       </section>
 
       <section className="wrapped-opening">
@@ -81,7 +102,7 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
       <section className="wrapped-opening wrapped-lifetime">
         <span className="eyebrow">Tu historia completa conocida</span>
         <h2>Todo lo acumulado.<br />Sin inventar fechas.</h2>
-        <p>Estos son tus totales históricos guardados por EyedBot. Se muestran aparte porque los registros anteriores no indican en qué año ocurrió cada actividad.</p>
+        <p>Totales históricos de EyedBot. El nivel y la XP coinciden con el panel de niveles y el ranking del Discord.</p>
         <div className="wrapped-glance">
           <div><MessageCircle /><strong>{wrapped.lifetime.messages.toLocaleString("es")}</strong><span>mensajes históricos</span></div>
           <div><Clock3 /><strong>{lifetimeVoiceHours}</strong><span>horas históricas en voz</span></div>
@@ -129,7 +150,7 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
         <span className="eyebrow">Tu personalidad de {wrapped.year}</span>
         <h2>{persona.name}</h2>
         <p>{persona.text}</p>
-        <div><Star /> Edición {wrapped.year} <Star /></div>
+        <div><Star /> Edición {wrapped.year} · Nivel {wrapped.lifetime.level} <Star /></div>
       </section>
 
       <section className="wrapped-summary">
@@ -151,16 +172,7 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
         <span className="eyebrow">Eso fue todo por ahora</span>
         <h2>Gracias por ser parte<br />de EyedComun.</h2>
         <p>El próximo capítulo ya se está escribiendo.</p>
-        <WrappedActions
-          year={wrapped.year}
-          displayName={wrapped.user.displayName}
-          messages={wrapped.stats.messages}
-          voiceHours={voiceHours}
-          activeDays={wrapped.stats.activeDays}
-          rank={wrapped.stats.rank}
-          xpEarned={wrapped.stats.xpEarned}
-          personaName={persona.name}
-        />
+        <WrappedActions {...cardProps} />
         {year > 2020 && <Link href={`/wrapped/${year - 1}`}>Ver Wrapped {year - 1} <ArrowRight size={16} /></Link>}
       </section>
     </div>

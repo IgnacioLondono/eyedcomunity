@@ -118,7 +118,14 @@ const rankingSchema = z.object({
 const definitionSchema = z.object({
   title: z.string(), description: z.string(), metric: z.string(), target: nonNegative,
 });
-const rewardSchema = z.object({ eyedCoins: nonNegative });
+const rewardSchema = z.object({
+  xp: nonNegative.optional(),
+  eyedCoins: nonNegative.optional(),
+}).transform((value) => {
+  const eyedCoins = value.eyedCoins || 0;
+  const xp = value.xp && value.xp > 0 ? value.xp : eyedCoins;
+  return { xp, eyedCoins };
+});
 const challengesSchema = z.object({
   userId: snowflake,
   period: z.object({ key: z.string(), startsOn: z.string().date(), endsOn: z.string().date(), timezone: z.string() }),
@@ -463,7 +470,14 @@ export function claimCommunityChallenge(userId: string, challengeId: string) {
     `/api/community/challenges/${encodeURIComponent(z.string().regex(/^[a-z0-9_-]{1,64}$/i).parse(challengeId))}/claim`,
     {
       userId, method: "POST", body: { userId },
-      schema: z.object({ claimed: z.literal(true), challengeId: z.string(), reward: rewardSchema, balance: nonNegative, ...requestMetadata }),
+      schema: z.object({
+        claimed: z.literal(true),
+        challengeId: z.string(),
+        reward: rewardSchema,
+        level: z.object({ xp: nonNegative, level: nonNegative }).nullable().optional(),
+        balance: nonNegative.optional(),
+        ...requestMetadata,
+      }),
     },
   );
 }

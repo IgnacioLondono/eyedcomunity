@@ -123,10 +123,21 @@ button { font: inherit; }
 .leaderboard small { color: var(--muted); margin-top: .15rem; }
 .leaderboard b { color: #c5aafa; font-size: .78rem; }
 
-.wrapped { width: min(900px, 100%); margin: 0 auto; }
-.wrapped-intro { min-height: 660px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.wrapped { width: min(920px, 100%); margin: 0 auto; }
+.wrapped-intro { min-height: 720px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .wrapped-year { font: 800 clamp(5rem, 18vw, 10rem)/.9 var(--font-mono); letter-spacing: -.09em; color: rgba(255,255,255,.04); margin: .8rem 0 -2rem; }
-.wrapped-avatar { width: 94px; height: 94px; border: 3px solid rgba(157,108,255,.55); box-shadow: 0 0 50px rgba(157,108,255,.25); }
+.wrapped-avatar-orbit { position: relative; width: 148px; height: 148px; display: grid; place-items: center; margin: .4rem 0 1rem; }
+.wrapped-avatar-orbit > i { position: absolute; inset: 0; border-radius: 50%; border: 1px dashed rgba(178,139,255,.35); animation: wrapped-orbit 12s linear infinite; }
+.wrapped-avatar-orbit > i:nth-child(2) { inset: -10px; border-color: rgba(85,216,232,.22); animation-duration: 18s; animation-direction: reverse; }
+@keyframes wrapped-orbit { to { transform: rotate(360deg); } }
+.wrapped-avatar { width: 128px !important; height: 128px !important; border: 3px solid rgba(157,108,255,.65); box-shadow: 0 0 60px rgba(157,108,255,.32); }
+.wrapped-level-badge {
+  position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+  padding: .28rem .7rem; border-radius: 999px; font-size: .72rem; font-weight: 750; letter-spacing: .04em;
+  color: #f2eaff; background: linear-gradient(135deg, #7c5ce2, #55d8e8); border: 1px solid rgba(255,255,255,.18);
+  box-shadow: 0 8px 24px rgba(124,92,226,.35); white-space: nowrap;
+}
+.wrapped-level-panel { margin-top: 1.5rem; padding: 1.6rem; border: 1px solid rgba(157,108,255,.2); border-radius: 22px; background: radial-gradient(circle at 20% 0%, rgba(157,108,255,.16), transparent 45%), var(--surface); }
 .wrapped-intro h1 { font-size: clamp(2.5rem, 7vw, 5rem); letter-spacing: -.065em; line-height: 1; margin: 1.2rem 0; }
 .wrapped-intro > p { color: var(--muted); max-width: 540px; line-height: 1.6; }
 .history-notice { display: flex; align-items: center; gap: .55rem; color: #b2aeb9; margin-top: 1.5rem; padding: .7rem .9rem; border: 1px solid var(--line); border-radius: 10px; font-size: .82rem; }

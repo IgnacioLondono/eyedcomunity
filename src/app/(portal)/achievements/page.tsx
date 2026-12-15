@@ -31,7 +31,7 @@ export default async function AchievementsPage() {
             <div className={`achievement-icon accent-${["violet", "cyan", "amber", "rose"][index % 4]}`}><Trophy /></div>
             <div><h3>{achievement.definition.title}</h3><p>{achievement.definition.description}</p></div>
             <div className="progress-track"><span style={{ width: `${Math.min(100, achievement.progress / Math.max(1, achievement.definition.target) * 100)}%` }} /></div>
-            <small>{achievement.unlocked ? `Desbloqueado · +${achievement.reward.eyedCoins} EyedCoins` : `${achievement.progress.toLocaleString("es")} / ${achievement.definition.target.toLocaleString("es")}`}</small>
+            <small>{achievement.unlocked ? `Desbloqueado · +${(achievement.reward.xp || achievement.reward.eyedCoins || 0).toLocaleString("es")} XP` : `${achievement.progress.toLocaleString("es")} / ${achievement.definition.target.toLocaleString("es")}`}</small>
           </article>
         ))}
       </section>

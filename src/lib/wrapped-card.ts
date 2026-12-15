@@ -1,11 +1,14 @@
 export type WrappedCardInput = {
   year: number;
   displayName: string;
+  avatarUrl?: string | null;
   messages: number;
   voiceHours: number;
   activeDays: number;
   rank: number | null;
   xpEarned: number;
+  level: number;
+  lifetimeXp: number;
   personaName: string;
 };
 
@@ -34,16 +37,73 @@ function format(value: number) {
 function drawStar(ctx: CanvasRenderingContext2D, x: number, y: number, size: number, alpha: number) {
   ctx.save();
   ctx.globalAlpha = alpha;
-  ctx.fillStyle = "#d7c4ff";
+  ctx.fillStyle = "#e8d9ff";
   ctx.beginPath();
   ctx.arc(x, y, size, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
 
-export function renderWrappedCard(input: WrappedCardInput): HTMLCanvasElement {
+async function loadAvatar(url: string | null | undefined): Promise<HTMLImageElement | null> {
+  if (!url) return null;
+  return new Promise((resolve) => {
+    const image = new Image();
+    image.crossOrigin = "anonymous";
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+    image.src = url;
+  });
+}
+
+function drawAvatar(
+  ctx: CanvasRenderingContext2D,
+  image: HTMLImageElement | null,
+  cx: number,
+  cy: number,
+  radius: number,
+  level: number,
+) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius + 8, 0, Math.PI * 2);
+  const ring = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+  ring.addColorStop(0, "#b28bff");
+  ring.addColorStop(1, "#55d8e8");
+  ctx.fillStyle = ring;
+  ctx.fill();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.clip();
+  if (image) {
+    ctx.drawImage(image, cx - radius, cy - radius, radius * 2, radius * 2);
+  } else {
+    const fallback = ctx.createLinearGradient(cx - radius, cy - radius, cx + radius, cy + radius);
+    fallback.addColorStop(0, "#5f438f");
+    fallback.addColorStop(1, "#242030");
+    ctx.fillStyle = fallback;
+    ctx.fillRect(cx - radius, cy - radius, radius * 2, radius * 2);
+  }
+  ctx.restore();
+
+  ctx.fillStyle = "#120e1b";
+  roundRect(ctx, cx - 54, cy + radius - 18, 108, 36, 18);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(178,139,255,0.55)";
+  ctx.lineWidth = 1.5;
+  roundRect(ctx, cx - 54, cy + radius - 18, 108, 36, 18);
+  ctx.stroke();
+  ctx.fillStyle = "#f2eaff";
+  ctx.font = "700 18px Inter, Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(`Nivel ${level}`, cx, cy + radius + 6);
+  ctx.textAlign = "left";
+}
+
+export async function renderWrappedCard(input: WrappedCardInput): Promise<HTMLCanvasElement> {
   const width = 1080;
-  const height = 1350;
+  const height = 1440;
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -51,84 +111,66 @@ export function renderWrappedCard(input: WrappedCardInput): HTMLCanvasElement {
   if (!ctx) throw new Error("No se pudo crear la captura");
 
   const background = ctx.createLinearGradient(0, 0, width, height);
-  background.addColorStop(0, "#1a1028");
-  background.addColorStop(0.35, "#0c0a12");
-  background.addColorStop(0.7, "#120e1b");
-  background.addColorStop(1, "#1c1230");
+  background.addColorStop(0, "#140c22");
+  background.addColorStop(0.4, "#09070f");
+  background.addColorStop(1, "#15101f");
   ctx.fillStyle = background;
   ctx.fillRect(0, 0, width, height);
 
-  const bloomA = ctx.createRadialGradient(180, 220, 10, 180, 220, 380);
-  bloomA.addColorStop(0, "rgba(157,108,255,0.45)");
+  const bloomA = ctx.createRadialGradient(220, 180, 20, 220, 180, 420);
+  bloomA.addColorStop(0, "rgba(157,108,255,0.42)");
   bloomA.addColorStop(1, "rgba(157,108,255,0)");
   ctx.fillStyle = bloomA;
   ctx.fillRect(0, 0, width, height);
 
-  const bloomB = ctx.createRadialGradient(920, 980, 20, 920, 980, 460);
-  bloomB.addColorStop(0, "rgba(85,216,232,0.22)");
+  const bloomB = ctx.createRadialGradient(860, 1180, 30, 860, 1180, 480);
+  bloomB.addColorStop(0, "rgba(85,216,232,0.2)");
   bloomB.addColorStop(1, "rgba(85,216,232,0)");
   ctx.fillStyle = bloomB;
   ctx.fillRect(0, 0, width, height);
 
-  const bloomC = ctx.createRadialGradient(540, 640, 40, 540, 640, 520);
-  bloomC.addColorStop(0, "rgba(255,189,89,0.08)");
-  bloomC.addColorStop(1, "rgba(255,189,89,0)");
-  ctx.fillStyle = bloomC;
-  ctx.fillRect(0, 0, width, height);
-
-  for (let i = 0; i < 28; i += 1) {
+  for (let i = 0; i < 34; i += 1) {
     drawStar(
       ctx,
-      80 + ((i * 137) % (width - 160)),
-      90 + ((i * 97) % (height - 180)),
-      i % 4 === 0 ? 2.4 : 1.4,
-      i % 3 === 0 ? 0.45 : 0.2,
+      70 + ((i * 149) % (width - 140)),
+      80 + ((i * 113) % (height - 160)),
+      i % 5 === 0 ? 2.6 : 1.3,
+      i % 3 === 0 ? 0.42 : 0.18,
     );
   }
 
-  ctx.strokeStyle = "rgba(255,255,255,0.05)";
-  ctx.lineWidth = 1;
-  for (let i = 0; i < 8; i += 1) {
-    ctx.beginPath();
-    ctx.arc(width / 2, height / 2, 180 + i * 70, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-
-  ctx.fillStyle = "rgba(12,10,18,0.55)";
-  roundRect(ctx, 48, 48, width - 96, height - 96, 48);
+  ctx.fillStyle = "rgba(10,8,16,0.62)";
+  roundRect(ctx, 48, 48, width - 96, height - 96, 52);
   ctx.fill();
-  ctx.strokeStyle = "rgba(192,168,238,0.22)";
+  ctx.strokeStyle = "rgba(192,168,238,0.24)";
   ctx.lineWidth = 2;
-  roundRect(ctx, 48, 48, width - 96, height - 96, 48);
+  roundRect(ctx, 48, 48, width - 96, height - 96, 52);
   ctx.stroke();
 
-  ctx.fillStyle = "rgba(157,108,255,0.14)";
-  roundRect(ctx, 96, 96, 280, 52, 999);
+  ctx.fillStyle = "rgba(157,108,255,0.16)";
+  roundRect(ctx, 96, 96, 300, 52, 999);
   ctx.fill();
-  ctx.fillStyle = "#d7c4ff";
+  ctx.fillStyle = "#e4d7ff";
   ctx.font = "700 24px Georgia, 'Times New Roman', serif";
   ctx.fillText("EYED WRAPPED", 124, 130);
   ctx.fillStyle = "#8d839b";
   ctx.font = "600 22px Inter, Segoe UI, sans-serif";
-  ctx.fillText(String(input.year), 320, 130);
+  ctx.fillText(String(input.year), 340, 130);
+
+  const avatar = await loadAvatar(input.avatarUrl);
+  drawAvatar(ctx, avatar, width / 2, 290, 92, input.level);
 
   ctx.fillStyle = "#ffffff";
-  ctx.font = "700 78px Georgia, 'Times New Roman', serif";
-  const title = `El año de ${input.displayName}`;
-  const titleLines = wrapText(ctx, title, width - 220);
+  ctx.font = "700 64px Georgia, 'Times New Roman', serif";
+  ctx.textAlign = "center";
+  const titleLines = wrapText(ctx, `El año de ${input.displayName}`, width - 200);
   titleLines.slice(0, 2).forEach((line, index) => {
-    ctx.fillText(line, 110, 250 + index * 88);
+    ctx.fillText(line, width / 2, 460 + index * 74);
   });
-
-  ctx.fillStyle = "#b9a4e4";
-  ctx.font = "600 30px Inter, Segoe UI, sans-serif";
-  ctx.fillText(input.personaName, 110, 450);
-
-  ctx.strokeStyle = "rgba(255,255,255,0.1)";
-  ctx.beginPath();
-  ctx.moveTo(110, 480);
-  ctx.lineTo(420, 480);
-  ctx.stroke();
+  ctx.fillStyle = "#c4b0ef";
+  ctx.font = "600 28px Inter, Segoe UI, sans-serif";
+  ctx.fillText(input.personaName, width / 2, 460 + titleLines.slice(0, 2).length * 74 + 18);
+  ctx.textAlign = "left";
 
   const cards = [
     { label: "Mensajes", value: format(input.messages), accent: "#9d6cff" },
@@ -141,52 +183,54 @@ export function renderWrappedCard(input: WrappedCardInput): HTMLCanvasElement {
     const col = index % 2;
     const row = Math.floor(index / 2);
     const x = 110 + col * 430;
-    const y = 520 + row * 220;
-    const cardGlow = ctx.createLinearGradient(x, y, x + 390, y + 180);
-    cardGlow.addColorStop(0, "rgba(255,255,255,0.06)");
+    const y = 640 + row * 200;
+    const cardGlow = ctx.createLinearGradient(x, y, x + 390, y + 170);
+    cardGlow.addColorStop(0, "rgba(255,255,255,0.07)");
     cardGlow.addColorStop(1, "rgba(255,255,255,0.02)");
     ctx.fillStyle = cardGlow;
-    roundRect(ctx, x, y, 390, 180, 30);
+    roundRect(ctx, x, y, 390, 170, 28);
     ctx.fill();
     ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.lineWidth = 1.5;
-    roundRect(ctx, x, y, 390, 180, 30);
+    roundRect(ctx, x, y, 390, 170, 28);
     ctx.stroke();
 
     ctx.fillStyle = card.accent;
     ctx.beginPath();
-    ctx.arc(x + 42, y + 48, 8, 0, Math.PI * 2);
+    ctx.arc(x + 42, y + 42, 8, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.fillStyle = "#a59bb0";
-    ctx.font = "700 20px Inter, Segoe UI, sans-serif";
-    ctx.fillText(card.label.toUpperCase(), x + 68, y + 55);
+    ctx.font = "700 18px Inter, Segoe UI, sans-serif";
+    ctx.fillText(card.label.toUpperCase(), x + 68, y + 48);
     ctx.fillStyle = "#ffffff";
-    ctx.font = "700 68px Georgia, 'Times New Roman', serif";
-    ctx.fillText(card.value, x + 36, y + 130);
+    ctx.font = "700 62px Georgia, 'Times New Roman', serif";
+    ctx.fillText(card.value, x + 36, y + 120);
   });
 
-  const xpGradient = ctx.createLinearGradient(110, 980, width - 110, 1160);
-  xpGradient.addColorStop(0, "rgba(157,108,255,0.28)");
+  const xpGradient = ctx.createLinearGradient(110, 1060, width - 110, 1280);
+  xpGradient.addColorStop(0, "rgba(157,108,255,0.3)");
   xpGradient.addColorStop(1, "rgba(85,216,232,0.14)");
   ctx.fillStyle = xpGradient;
-  roundRect(ctx, 110, 980, width - 220, 170, 32);
+  roundRect(ctx, 110, 1060, width - 220, 220, 32);
   ctx.fill();
-  ctx.strokeStyle = "rgba(192,168,238,0.28)";
+  ctx.strokeStyle = "rgba(192,168,238,0.3)";
   ctx.lineWidth = 2;
-  roundRect(ctx, 110, 980, width - 220, 170, 32);
+  roundRect(ctx, 110, 1060, width - 220, 220, 32);
   ctx.stroke();
 
   ctx.fillStyle = "#e4d7ff";
-  ctx.font = "600 24px Inter, Segoe UI, sans-serif";
-  ctx.fillText("XP conseguida este año", 148, 1045);
+  ctx.font = "600 22px Inter, Segoe UI, sans-serif";
+  ctx.fillText("Nivel del servidor (EyedBot / Discord)", 148, 1115);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "700 72px Georgia, 'Times New Roman', serif";
-  ctx.fillText(format(input.xpEarned), 148, 1125);
+  ctx.font = "700 64px Georgia, 'Times New Roman', serif";
+  ctx.fillText(`Nv. ${input.level}`, 148, 1190);
+  ctx.fillStyle = "#d7c4ff";
+  ctx.font = "600 28px Inter, Segoe UI, sans-serif";
+  ctx.fillText(`${format(input.lifetimeXp)} XP total · +${format(input.xpEarned)} este año`, 148, 1240);
 
   ctx.fillStyle = "#7a7188";
-  ctx.font = "500 22px Inter, Segoe UI, sans-serif";
-  ctx.fillText("EyedComun · Datos reales de EyedBot", 110, 1235);
+  ctx.font = "500 20px Inter, Segoe UI, sans-serif";
+  ctx.fillText("EyedComun · Niveles sincronizados con EyedBot", 110, 1340);
 
   return canvas;
 }
