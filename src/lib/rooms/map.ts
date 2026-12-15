@@ -24,8 +24,8 @@ export const ROOM_DESTINATIONS: Record<string, [number, number]> = {
 export const roomMap = mapJson as unknown as RoomMap;
 
 const POSE_KINDS = new Set(["sleep", "bath", "swim", "toilet", "shower"]);
-const TOGGLE_KINDS = new Set(["tv", "computer", "fridge", "grill"]);
-const TIMED_KINDS = new Set(["water", "cook", "wash", "fountain"]);
+const TOGGLE_KINDS = new Set(["tv", "computer", "fridge", "fountain"]);
+const TIMED_KINDS = new Set(["water", "cook", "wash", "grill"]);
 
 export function listSeats(map: RoomMap = roomMap): Array<RoomSeat & { key: string; objectId: string }> {
   const seats: Array<RoomSeat & { key: string; objectId: string }> = [];

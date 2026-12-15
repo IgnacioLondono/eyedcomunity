@@ -17,15 +17,26 @@ import {
   ROOM_DESTINATIONS,
   ROOM_ID,
   interactionMode,
-  listInteractions,
   listSeats,
   roomMap,
   zoneAt,
 } from "@/lib/rooms/map";
+import {
+  buildFxActions,
+  drawDirectionalAvatar,
+  drawFixtures,
+  drawInteractionMarkers,
+  drawModeFx,
+  drawNightLighting,
+  drawObjectEffects,
+  drawSleepAvatar,
+  drawToiletPrivacy,
+  rebuildLightingMask,
+  type FxAction,
+} from "@/lib/rooms/v4-fx";
 import type {
   CommunityVoiceMember,
   RoomFacing,
-  RoomInteraction,
   RoomPresencePeer,
   RoomSeat,
 } from "@/lib/rooms/types";
@@ -141,11 +152,12 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     speaking: false,
     peers: [] as LivePeer[],
     wsReady: false,
-    toggles: {} as Record<string, boolean>,
+    toggles: { fountain: true } as Record<string, boolean>,
     lights: Object.fromEntries((roomMap.lights || []).map((light) => [light.id, light.defaultOn !== false])),
     status: "Haz clic en el mapa para caminar.",
     zoneName: "Recibidor",
-    nearby: [] as RoomInteraction[],
+    nearby: [] as FxAction[],
+    walking: false,
   });
   const [hud, setHud] = useState({
     zoneName: "Recibidor",
@@ -168,7 +180,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const muteBusy = useRef(false);
 
   const seats = useMemo(() => listSeats(roomMap), []);
-  const actions = useMemo(() => listInteractions(roomMap), []);
+  const actions = useMemo(() => buildFxActions(roomMap.objects), []);
   const obstacles = useMemo(
     () => [...roomMap.walls, ...roomMap.objects.filter((object) => object.solid)],
     [],
@@ -181,8 +193,6 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     if (!ctx) return;
 
     const house = loadImage(ROOM_ASSETS.house, ROOM_ASSETS.houseFallback);
-    const standing = loadImage(ROOM_ASSETS.standing);
-    const sittingImg = loadImage(ROOM_ASSETS.sitting);
     const avatarCache = new Map<string, HTMLImageElement>();
     const lightMask = document.createElement("canvas");
     lightMask.width = roomMap.width;
@@ -228,7 +238,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       return s.peers.some((peer) => peer.seatKey === seat.key || (peer.sitting && Math.hypot(peer.x - seat.x, peer.y - seat.y) < 12));
     };
 
-    const takenAction = (action: RoomInteraction) => {
+    const takenAction = (action: FxAction) => {
       const s = stateRef.current;
       if (s.mode?.id === action.id || s.sitting?.key === action.id) return true;
       return s.peers.some((peer) => peer.seatKey === action.id);
@@ -319,7 +329,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       });
     };
 
-    const startPose = (action: RoomInteraction) => {
+    const startPose = (action: FxAction) => {
       if (takenAction(action) && stateRef.current.mode?.id !== action.id) {
         say("Ese sitio está ocupado.");
         return;
@@ -346,7 +356,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       });
     };
 
-    const useAction = (action: RoomInteraction) => {
+    const useAction = (action: FxAction) => {
       const mode = interactionMode(action.kind);
       if (mode === "toggle") {
         go(action.ax, action.ay, () => {
@@ -475,9 +485,10 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             ay: slot.ay,
             capacity: 1,
             slots: undefined,
+            object,
           });
         } else {
-          useAction(interaction);
+          useAction({ ...interaction, object });
         }
         return;
       }
@@ -529,36 +540,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       return image;
     };
 
-    const circle = (x: number, y: number, r: number, fill: string, stroke?: string, lineWidth = 2) => {
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = fill;
-      ctx.fill();
-      if (stroke) {
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = lineWidth;
-        ctx.stroke();
-      }
-    };
-
-    const drawSleep = (x: number, y: number, self: boolean, time: number) => {
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.fillStyle = self ? "#6d8fde" : "#8b73c7";
-      ctx.beginPath();
-      ctx.roundRect(-18, -8, 36, 22, 8);
-      ctx.fill();
-      circle(0, -18, 11, "#d8ae98");
-      ctx.fillStyle = "#624739";
-      ctx.beginPath();
-      ctx.ellipse(0, -23, 11, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      const breath = 1 + Math.sin(time / 400) * 0.04;
-      ctx.fillStyle = "#efe6ff";
-      ctx.beginPath();
-      ctx.roundRect(-28, -2, 56, 34 * breath, 6);
-      ctx.fill();
-      ctx.restore();
+    const facingOf = (peer: {
+      self?: boolean;
+      facing: 1 | -1;
+      seatFacing?: RoomFacing | null;
+      modeFacing?: RoomFacing | null;
+    }): RoomFacing => {
+      if (peer.self) return stateRef.current.facingCardinal;
+      return peer.seatFacing || peer.modeFacing || (peer.facing < 0 ? "W" : "S");
     };
 
     const drawAvatar = (
@@ -574,52 +563,73 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         self?: boolean;
         modeKind?: string | null;
         pose?: string | null;
+        seatFacing?: RoomFacing | null;
+        walking?: boolean;
       },
       time: number,
     ) => {
       if (peer.modeKind === "sleep" || peer.pose === "sleep") {
-        drawSleep(peer.x, peer.y, Boolean(peer.self), time);
-      } else {
-        const body = peer.sitting || ["bath", "toilet", "shower", "swim"].includes(peer.modeKind || "")
-          ? sittingImg
-          : standing;
-        ctx.save();
-        ctx.translate(peer.x, peer.y);
-        ctx.scale(peer.facing, 1);
-        if (peer.pose === "recline") {
-          ctx.rotate(-0.35);
-        }
-        if (body.complete && body.naturalWidth) {
-          ctx.drawImage(body, -22, -43, 44, 51);
-        } else {
-          circle(0, -15, 13, "#b49edc");
-        }
-        ctx.restore();
+        drawSleepAvatar(ctx, peer.x, peer.y, peer.name, Boolean(peer.self), time);
+        return;
+      }
+      if (peer.self && peer.modeKind === "toilet") {
+        drawToiletPrivacy(ctx, peer.x, peer.y);
+        const label = `${peer.name} · tú`;
+        ctx.font = "bold 13px system-ui";
+        const width = ctx.measureText(label).width + 14;
+        ctx.fillStyle = "#231c32e8";
+        ctx.beginPath();
+        ctx.roundRect(peer.x - width / 2, peer.y - 63, width, 19, 6);
+        ctx.fill();
+        ctx.fillStyle = "#fff";
+        ctx.textAlign = "center";
+        ctx.fillText(label, peer.x, peer.y - 49);
+        return;
       }
 
-      const headY = peer.sitting || peer.modeKind === "sleep" ? -28 : -34;
+      const seated = peer.sitting || ["bath", "swim", "toilet", "shower"].includes(peer.modeKind || "");
+      drawDirectionalAvatar(ctx, {
+        x: peer.x,
+        y: peer.y,
+        facing: facingOf(peer),
+        seated,
+        walking: Boolean(peer.walking),
+        recline: peer.pose === "recline",
+        self: Boolean(peer.self),
+        color: peer.self ? "#7254b1" : "#80b5d9",
+        time,
+      });
+
+      // Avatar Discord encima de la cabeza (cuando no es pose especial).
+      const headY = -24;
       const avatar = getAvatar(peer.image);
-      if (avatar?.complete && avatar.naturalWidth && peer.modeKind !== "sleep") {
+      if (avatar?.complete && avatar.naturalWidth && !peer.pose) {
         ctx.save();
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y + headY, 14, 0, Math.PI * 2);
+        ctx.arc(peer.x, peer.y + headY - 22, 10, 0, Math.PI * 2);
         ctx.closePath();
         ctx.clip();
-        ctx.drawImage(avatar, peer.x - 14, peer.y + headY - 14, 28, 28);
+        ctx.drawImage(avatar, peer.x - 10, peer.y + headY - 32, 20, 20);
         ctx.restore();
-        circle(peer.x, peer.y + headY, 14, "transparent", "rgba(255,255,255,.55)", 1.5);
-      } else if (peer.modeKind !== "sleep") {
-        circle(peer.x, peer.y + headY, 14, "#7958b3", "#eee5ee");
-        ctx.fillStyle = "#fff";
-        ctx.font = "bold 13px system-ui";
-        ctx.textAlign = "center";
-        ctx.fillText((peer.name[0] || "?").toUpperCase(), peer.x, peer.y + headY + 4);
       }
 
+      drawModeFx(ctx, peer.x, peer.y, peer.modeKind, time);
+
+      const label = peer.self ? `${peer.name} · tú` : peer.name;
+      ctx.font = "bold 13px system-ui";
+      const width = ctx.measureText(label).width + 14;
+      ctx.fillStyle = "#231c32e8";
+      ctx.beginPath();
+      ctx.roundRect(peer.x - width / 2, peer.y - 63, width, 19, 6);
+      ctx.fill();
+      ctx.fillStyle = "#fff";
+      ctx.textAlign = "center";
+      ctx.fillText(label, peer.x, peer.y - 49);
+
       if (peer.speaking && peer.micOn) {
-        const pulse = 17 + Math.sin(time / 120) * 2.5;
+        const pulse = 19 + Math.sin(time / 120) * 2.5;
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y + headY, pulse, 0, Math.PI * 2);
+        ctx.arc(peer.x, peer.y - 21, pulse, 0, Math.PI * 2);
         ctx.strokeStyle = "rgba(126, 215, 165, 0.95)";
         ctx.lineWidth = 3;
         ctx.shadowColor = "rgba(126, 215, 165, 0.8)";
@@ -628,92 +638,16 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.shadowBlur = 0;
       } else if (peer.micOn) {
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y + headY, 17, 0, Math.PI * 2);
-        ctx.strokeStyle = "rgba(180, 154, 243, 0.55)";
+        ctx.arc(peer.x, peer.y - 21, 19, 0, Math.PI * 2);
+        ctx.strokeStyle = "#b49af3";
         ctx.lineWidth = 2;
         ctx.stroke();
       } else {
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y + headY, 17, 0, Math.PI * 2);
+        ctx.arc(peer.x, peer.y - 21, 19, 0, Math.PI * 2);
         ctx.strokeStyle = "rgba(255, 108, 158, 0.45)";
         ctx.lineWidth = 2;
         ctx.stroke();
-      }
-
-      const label = peer.self ? `${peer.name} · tú` : peer.name;
-      ctx.font = "bold 12px system-ui";
-      const width = ctx.measureText(label).width + 14;
-      ctx.fillStyle = "#231c32e8";
-      ctx.beginPath();
-      ctx.roundRect(peer.x - width / 2, peer.y + headY - 34, width, 18, 6);
-      ctx.fill();
-      ctx.fillStyle = "#fff";
-      ctx.textAlign = "center";
-      ctx.fillText(label, peer.x, peer.y + headY - 21);
-    };
-
-    const rebuildLights = () => {
-      if (!lightCtx) return;
-      lightCtx.globalCompositeOperation = "source-over";
-      lightCtx.fillStyle = "#0b1224d0";
-      lightCtx.fillRect(0, 0, roomMap.width, roomMap.height);
-      lightCtx.globalCompositeOperation = "destination-out";
-      for (const light of roomMap.lights || []) {
-        if (!stateRef.current.lights[light.id]) continue;
-        lightCtx.save();
-        if (light.clip) {
-          lightCtx.beginPath();
-          lightCtx.rect(...light.clip);
-          lightCtx.clip();
-        }
-        const gradient = lightCtx.createRadialGradient(light.x, light.y, 8, light.x, light.y, light.radius);
-        gradient.addColorStop(0, "rgba(0,0,0,0.92)");
-        gradient.addColorStop(1, "rgba(0,0,0,0)");
-        lightCtx.fillStyle = gradient;
-        lightCtx.beginPath();
-        lightCtx.arc(light.x, light.y, light.radius, 0, Math.PI * 2);
-        lightCtx.fill();
-        lightCtx.restore();
-      }
-      lightDirty = false;
-    };
-
-    const drawFixtures = () => {
-      for (const light of roomMap.lights || []) {
-        const on = stateRef.current.lights[light.id];
-        if (light.type === "lantern") {
-          ctx.save();
-          ctx.translate(light.x, light.y);
-          ctx.fillStyle = "#3a2c1c";
-          ctx.fillRect(-3, -18, 6, 22);
-          ctx.fillStyle = on ? light.color : "#6b5a45";
-          ctx.beginPath();
-          ctx.arc(0, -22, 7, 0, Math.PI * 2);
-          ctx.fill();
-          if (on) {
-            ctx.globalAlpha = 0.25;
-            ctx.beginPath();
-            ctx.arc(0, -22, 18, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.globalAlpha = 1;
-          }
-          ctx.restore();
-        }
-      }
-    };
-
-    const drawEffects = (time: number) => {
-      for (const action of actions) {
-        if (!stateRef.current.toggles[action.id]) continue;
-        if (action.kind === "tv" || action.kind === "computer") {
-          ctx.fillStyle = `rgba(140, 210, 255, ${0.35 + Math.sin(time / 180) * 0.1})`;
-          ctx.fillRect(action.x - 18, action.y - 14, 36, 18);
-        } else if (action.kind === "fridge" || action.kind === "grill") {
-          ctx.fillStyle = "rgba(255, 180, 90, 0.35)";
-          ctx.beginPath();
-          ctx.arc(action.x, action.y, 16, 0, Math.PI * 2);
-          ctx.fill();
-        }
       }
     };
 
@@ -730,17 +664,24 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
       const dx = Number(!!(s.keys.d || s.keys.arrowright)) - Number(!!(s.keys.a || s.keys.arrowleft));
       const dy = Number(!!(s.keys.s || s.keys.arrowdown)) - Number(!!(s.keys.w || s.keys.arrowup));
-      if (dx || dy) move(dx, dy, dt);
-      else if (s.route.length) {
+      if (dx || dy) {
+        s.walking = true;
+        move(dx, dy, dt);
+      } else if (s.route.length) {
+        s.walking = true;
         const q = s.route[0];
         const dist = Math.hypot(q.x - s.x, q.y - s.y);
         const speed = 235 * dt;
-        if (q.x !== s.x) s.facing = q.x > s.x ? 1 : -1;
+        if (q.x !== s.x) {
+          s.facing = q.x > s.x ? 1 : -1;
+          s.facingCardinal = q.x > s.x ? "E" : "W";
+        }
         if (dist <= speed || dist < 0.1) {
           s.x = q.x;
           s.y = q.y;
           s.route.shift();
           if (!s.route.length) {
+            s.walking = false;
             const cb = s.onArrive;
             s.onArrive = null;
             if (cb) cb();
@@ -750,6 +691,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           s.x += (q.x - s.x) * speed / dist;
           s.y += (q.y - s.y) * speed / dist;
         }
+      } else {
+        s.walking = false;
       }
 
       s.nearby = localActions().slice(0, 4);
@@ -763,45 +706,38 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.fillRect(0, 0, roomMap.width, roomMap.height);
       }
 
-      drawEffects(time);
-      drawFixtures();
+      // Efectos del pack: TV/PC/nevera/fuente + humo/agua de acciones activas.
+      drawObjectEffects(ctx, actions, s.toggles, s.mode?.id || null, time);
 
       if (s.night) {
-        if (lightDirty) rebuildLights();
-        ctx.drawImage(lightMask, 0, 0);
-        for (const light of roomMap.lights || []) {
-          if (!s.lights[light.id]) continue;
-          const glow = ctx.createRadialGradient(light.x, light.y, 4, light.x, light.y, light.radius * 0.45);
-          glow.addColorStop(0, `${light.color}55`);
-          glow.addColorStop(1, `${light.color}00`);
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(light.x, light.y, light.radius * 0.45, 0, Math.PI * 2);
-          ctx.fill();
+        if (lightDirty && lightCtx) {
+          rebuildLightingMask(lightCtx, roomMap.lights || [], s.lights, roomMap.width, roomMap.height);
+          lightDirty = false;
         }
+        drawNightLighting(ctx, lightMask, roomMap.lights || [], s.lights, roomMap.width, roomMap.height);
       }
+      drawFixtures(ctx, roomMap.lights || [], s.lights, s.showSeats);
 
       if (s.showSeats) {
-        for (const seat of seats) {
-          if (!takenSeat(seat) && s.sitting?.key !== seat.key) {
-            circle(seat.x, seat.y, 8, "#f7f0ffb0", "#69578c");
-            ctx.fillStyle = "#69578c";
-            ctx.font = "bold 13px system-ui";
-            ctx.textAlign = "center";
-            ctx.fillText("+", seat.x, seat.y + 4);
-          }
-        }
-        for (const action of actions) {
-          if (takenAction(action) && s.mode?.id !== action.id) continue;
-          ctx.fillStyle = "#5f4b8b";
-          ctx.font = "bold 14px system-ui";
-          ctx.textAlign = "center";
-          ctx.fillText("◆", action.x, action.y);
-        }
+        drawInteractionMarkers(
+          ctx,
+          actions,
+          seats,
+          takenAction,
+          (seat) => takenSeat(seat as LocalSeat),
+          s.mode?.id || null,
+          s.sitting?.key || null,
+        );
       }
       if (s.route.length) {
         const q = s.route[s.route.length - 1];
-        circle(q.x, q.y, 9, "#f5ebff90", "#8258bf");
+        ctx.beginPath();
+        ctx.arc(q.x, q.y, 9, 0, Math.PI * 2);
+        ctx.fillStyle = "#f5ebff90";
+        ctx.fill();
+        ctx.strokeStyle = "#8258bf";
+        ctx.lineWidth = 2;
+        ctx.stroke();
       }
 
       const muted = (window as unknown as { __eyedRoomsMuted?: Record<string, boolean> }).__eyedRoomsMuted || {};
@@ -822,19 +758,24 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       };
 
       const actors = [
-        ...s.peers.map((peer) => ({
-          x: peer.rx,
-          y: peer.ry,
-          facing: peer.facing,
-          sitting: peer.sitting,
-          speaking: peer.speaking && !muted[peer.userId],
-          micOn: peer.micOn && !muted[peer.userId],
-          name: peer.displayName,
-          image: peer.avatarUrl,
-          self: false,
-          modeKind: modeKindFromSeat(peer.seatKey),
-          pose: seats.find((seat) => seat.key === peer.seatKey)?.pose || null,
-        })),
+        ...s.peers.map((peer) => {
+          const seat = seats.find((item) => item.key === peer.seatKey);
+          return {
+            x: peer.rx,
+            y: peer.ry,
+            facing: peer.facing,
+            sitting: peer.sitting,
+            speaking: peer.speaking && !muted[peer.userId],
+            micOn: peer.micOn && !muted[peer.userId],
+            name: peer.displayName,
+            image: peer.avatarUrl,
+            self: false,
+            modeKind: modeKindFromSeat(peer.seatKey),
+            pose: seat?.pose || (modeKindFromSeat(peer.seatKey) === "sleep" ? "sleep" : null),
+            seatFacing: seat?.facing || null,
+            walking: false,
+          };
+        }),
         {
           x: s.x,
           y: s.y,
@@ -847,6 +788,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           self: true,
           modeKind: s.mode?.kind || null,
           pose: s.sitting?.pose || (s.mode?.kind === "sleep" ? "sleep" : null),
+          seatFacing: s.sitting?.facing || s.mode?.facing || null,
+          walking: s.walking && !s.sitting && !s.mode,
         },
       ].sort((a, b) => a.y - b.y);
 
