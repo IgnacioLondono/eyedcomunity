@@ -6,6 +6,7 @@ import {
   Mic,
   MicOff,
   Moon,
+  PhoneCall,
   Sofa,
   Sun,
   ExternalLink,
@@ -18,7 +19,20 @@ import {
   roomMap,
   zoneAt,
 } from "@/lib/rooms/map";
-import type { RoomPresencePeer, RoomSeat } from "@/lib/rooms/types";
+import type { CommunityVoiceMember, RoomPresencePeer, RoomSeat } from "@/lib/rooms/types";
+
+type PresenceResponse = {
+  peers: RoomPresencePeer[];
+  syncedMicOn?: boolean;
+  voice?: {
+    inVoice: boolean;
+    self: CommunityVoiceMember | null;
+    focusChannelId: string | null;
+    focusChannelName: string | null;
+    liveCount: number;
+    channelCount: number;
+  };
+};
 
 type Props = {
   viewer: {
@@ -67,9 +81,13 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
     micOn: true,
     speaking: false,
     peerCount: 1,
+    inVoice: false,
+    channelName: null as string | null,
+    liveCount: 0,
   });
   const [peersUi, setPeersUi] = useState<RoomPresencePeer[]>([]);
   const [mutedPeers, setMutedPeers] = useState<Record<string, boolean>>({});
+  const discordMuteLock = useRef(false);
 
   const seats = useMemo(() => listSeats(roomMap), []);
   const obstacles = useMemo(
@@ -499,6 +517,38 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
       };
     };
 
+    const applyPresence = (data: PresenceResponse) => {
+      stateRef.current.peers = data.peers;
+      setPeersUi(data.peers);
+
+      const selfVoice = data.voice?.self || null;
+      const inVoice = Boolean(data.voice?.inVoice && selfVoice);
+      if (selfVoice) {
+        discordMuteLock.current = !selfVoice.micOn;
+        if (!selfVoice.micOn) {
+          stateRef.current.micOn = false;
+          stateRef.current.speaking = false;
+        }
+      } else {
+        discordMuteLock.current = false;
+      }
+
+      setHud((current) => ({
+        ...current,
+        peerCount: data.peers.length + 1,
+        micOn: stateRef.current.micOn,
+        speaking: stateRef.current.speaking && stateRef.current.micOn,
+        inVoice,
+        channelName: data.voice?.focusChannelName || null,
+        liveCount: data.voice?.liveCount || 0,
+        status: inVoice
+          ? `En llamada Discord · #${data.voice?.focusChannelName || "voz"} · ${Math.max(1, (data.voice?.liveCount || 1))} en el canal`
+          : current.status.startsWith("En llamada Discord")
+            ? "Saliste del canal de voz · puedes seguir moviéndote en la casa."
+            : current.status,
+      }));
+    };
+
     const sync = async () => {
       try {
         const response = await fetch("/api/rooms/presence", {
@@ -507,10 +557,7 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
           body: JSON.stringify(payload()),
         });
         if (!response.ok || cancelled) return;
-        const data = await response.json() as { peers: RoomPresencePeer[] };
-        stateRef.current.peers = data.peers;
-        setPeersUi(data.peers);
-        setHud((current) => ({ ...current, peerCount: data.peers.length + 1 }));
+        applyPresence(await response.json() as PresenceResponse);
       } catch {
         /* ignore transient sync errors */
       }
@@ -520,10 +567,7 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
       try {
         const response = await fetch(`/api/rooms/presence?roomId=${encodeURIComponent(ROOM_ID)}`, { cache: "no-store" });
         if (!response.ok || cancelled) return;
-        const data = await response.json() as { peers: RoomPresencePeer[] };
-        stateRef.current.peers = data.peers;
-        setPeersUi(data.peers);
-        setHud((current) => ({ ...current, peerCount: data.peers.length + 1 }));
+        applyPresence(await response.json() as PresenceResponse);
       } catch {
         /* ignore */
       }
@@ -552,6 +596,13 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
 
   function toggle(key: "night" | "showSeats" | "micOn") {
     const s = stateRef.current;
+    if (key === "micOn" && discordMuteLock.current && !s.micOn) {
+      setHud((current) => ({
+        ...current,
+        status: "Sigues muteado en Discord · desactiva el mute allí para encender el anillo.",
+      }));
+      return;
+    }
     s[key] = !s[key];
     if (key === "micOn" && !s.micOn) s.speaking = false;
     setHud((current) => ({
@@ -588,6 +639,25 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
   return (
     <div className="rooms-layout">
       <section className="rooms-stage panel">
+        {hud.inVoice ? (
+          <div className="rooms-voice-banner">
+            <PhoneCall size={16} />
+            <div>
+              <strong>Estás en #{hud.channelName || "voz"}</strong>
+              <span>
+                {hud.liveCount} en el canal de Discord · se muestran en la casa aunque no abran Rooms
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div className="rooms-voice-banner idle">
+            <Headphones size={16} />
+            <div>
+              <strong>No estás en una llamada de Discord</strong>
+              <span>Entra a un canal de voz y aquí aparecerás con el resto del canal</span>
+            </div>
+          </div>
+        )}
         <canvas
           ref={canvasRef}
           id="eyed-rooms-world"
@@ -630,9 +700,11 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
 
       <aside className="rooms-sidebar">
         <div className="panel rooms-side-card rooms-call-card">
-          <div className="heading">Llamada</div>
+          <div className="heading">Llamada Discord</div>
           <p className="rooms-hint">
-            El audio real va por Discord. Desde aquí silencias el anillo (y lo ven los demás) y puedes abrir el canal.
+            {hud.inVoice
+              ? `Detectado: estás en #${hud.channelName}. Quienes compartan ese canal salen en el mapa.`
+              : "El audio real va por Discord. Entra a un canal de voz para que Rooms te detecte a ti y a los demás."}
           </p>
           <div className="rooms-call-controls">
             <button
@@ -641,18 +713,22 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
               onClick={() => toggle("micOn")}
             >
               {hud.micOn ? <Mic size={18} /> : <MicOff size={18} />}
-              <span>{hud.micOn ? "Silenciar" : "Activar mic"}</span>
-              <small>{hud.micOn ? "Anillo listo · Espacio para hablar" : "Anillo apagado para todos"}</small>
+              <span>{hud.micOn ? "Silenciar anillo" : "Activar anillo"}</span>
+              <small>
+                {discordMuteLock.current
+                  ? "Muteado en Discord"
+                  : hud.micOn
+                    ? "Espacio = hablando"
+                    : "Anillo apagado para todos"}
+              </small>
             </button>
             {discordVoiceUrl ? (
               <a className="discord-button rooms-voice-link" href={discordVoiceUrl} target="_blank" rel="noreferrer">
                 <Headphones size={16} />
-                Abrir canal de voz
+                {hud.inVoice ? "Abrir Discord" : "Unirme al canal"}
                 <ExternalLink size={14} />
               </a>
-            ) : (
-              <p className="form-message">Configura DISCORD_VOICE_INVITE_URL para el botón del canal.</p>
-            )}
+            ) : null}
           </div>
         </div>
 
@@ -687,6 +763,7 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
                 <strong>{viewer.name}</strong>
                 <small>
                   Tú · {hud.zoneName}
+                  {hud.inVoice ? ` · #${hud.channelName}` : ""}
                   {hud.speaking ? " · hablando" : ""}
                   {!hud.micOn ? " · silenciado" : ""}
                 </small>
@@ -714,9 +791,10 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
                   <div className="rooms-person-meta">
                     <strong>{peer.displayName}</strong>
                     <small>
-                      {peer.zoneId || "casa"}
+                      {peer.inVoice ? `#${peer.channelName || "voz"}` : (peer.zoneId || "casa")}
+                      {peer.voiceOnly ? " · solo Discord" : ""}
                       {showSpeaking ? " · hablando" : ""}
-                      {!peer.micOn ? " · mute" : ""}
+                      {!peer.micOn || peer.discordMuted ? " · mute" : ""}
                       {locallyMuted ? " · oculto" : ""}
                     </small>
                   </div>

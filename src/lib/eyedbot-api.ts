@@ -419,6 +419,42 @@ export function getCommunityWrapped(userId: string, year: number) {
   );
 }
 
+const communityVoiceMemberSchema = z.object({
+  userId: snowflake,
+  displayName: z.string(),
+  username: z.string(),
+  avatarUrl: nullableHttpUrl,
+  channelId: snowflake,
+  channelName: z.string(),
+  muted: z.boolean(),
+  deafened: z.boolean(),
+  streaming: z.boolean(),
+  video: z.boolean(),
+  micOn: z.boolean(),
+});
+
+const communityVoiceSchema = z.object({
+  self: communityVoiceMemberSchema.nullable(),
+  inVoice: z.boolean(),
+  focusChannelId: snowflake.nullable(),
+  channels: z.array(z.object({
+    id: snowflake,
+    name: z.string(),
+    userCount: nonNegative,
+    members: z.array(communityVoiceMemberSchema),
+  })),
+  peers: z.array(communityVoiceMemberSchema),
+  focusPeers: z.array(communityVoiceMemberSchema),
+  liveCount: nonNegative,
+});
+
+export function getCommunityVoice(viewerId: string) {
+  return eyedBotRequest(
+    "/api/community/voice",
+    { userId: viewerId, schema: communityVoiceSchema, timeoutMs: 8_000 },
+  );
+}
+
 export function getCommunityMembers(viewerId: string) {
   return eyedBotRequest(
     "/api/community/members",

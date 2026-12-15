@@ -51,6 +51,40 @@ export type RoomPresencePeer = {
   micOn: boolean;
   zoneId: string | null;
   updatedAt: string;
+  inVoice?: boolean;
+  voiceOnly?: boolean;
+  channelId?: string | null;
+  channelName?: string | null;
+  discordMuted?: boolean;
+};
+
+export type CommunityVoiceMember = {
+  userId: string;
+  displayName: string;
+  username: string;
+  avatarUrl: string | null;
+  channelId: string;
+  channelName: string;
+  muted: boolean;
+  deafened: boolean;
+  streaming: boolean;
+  video: boolean;
+  micOn: boolean;
+};
+
+export type CommunityVoiceState = {
+  self: CommunityVoiceMember | null;
+  inVoice: boolean;
+  focusChannelId: string | null;
+  channels: Array<{
+    id: string;
+    name: string;
+    userCount: number;
+    members: CommunityVoiceMember[];
+  }>;
+  peers: CommunityVoiceMember[];
+  focusPeers: CommunityVoiceMember[];
+  liveCount: number;
 };
 
 export type RoomPresencePayload = {

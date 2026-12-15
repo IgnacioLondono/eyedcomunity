@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/auth";
+import { getCommunityVoice } from "@/lib/eyedbot-api";
 import { ROOM_ID } from "@/lib/rooms/map";
 import {
   leaveRoomPresence,
   listRoomPresence,
   upsertRoomPresence,
 } from "@/lib/rooms/presence-store";
+import { mergeRoomPeersWithVoice } from "@/lib/rooms/voice-merge";
 
 const payloadSchema = z.object({
   roomId: z.string().min(1).max(64).default(ROOM_ID),
@@ -22,13 +24,31 @@ const payloadSchema = z.object({
   avatarUrl: z.string().max(512).nullable(),
 });
 
+async function withVoice(userId: string, roomId: string) {
+  const webPeers = await listRoomPresence(roomId, userId);
+  const voice = await getCommunityVoice(userId).catch(() => null);
+  const merged = mergeRoomPeersWithVoice(webPeers, voice, userId);
+  return {
+    roomId,
+    peers: merged.peers,
+    selfId: userId,
+    voice: {
+      inVoice: Boolean(voice?.inVoice),
+      self: merged.selfVoice,
+      focusChannelId: voice?.focusChannelId || null,
+      focusChannelName: merged.focusChannelName,
+      liveCount: voice?.liveCount || 0,
+      channelCount: voice?.channels?.length || 0,
+    },
+  };
+}
+
 export async function GET(request: Request) {
   const session = await auth();
   if (!session?.user?.id) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const roomId = new URL(request.url).searchParams.get("roomId") || ROOM_ID;
-  const peers = await listRoomPresence(roomId, session.user.id);
-  return NextResponse.json({ roomId, peers, selfId: session.user.id });
+  return NextResponse.json(await withVoice(session.user.id, roomId));
 }
 
 export async function POST(request: Request) {
@@ -47,14 +67,31 @@ export async function POST(request: Request) {
     || session.user.name
     || "Miembro";
 
+  let micOn = parsed.data.micOn;
+  let speaking = parsed.data.speaking;
+  const voice = await getCommunityVoice(session.user.id).catch(() => null);
+  if (voice?.self) {
+    // Si Discord te tiene muteado, el anillo se apaga aunque el panel diga lo contrario.
+    if (!voice.self.micOn) {
+      micOn = false;
+      speaking = false;
+    }
+  }
+
   await upsertRoomPresence(session.user.id, {
     ...parsed.data,
+    micOn,
+    speaking,
     displayName,
     avatarUrl,
   });
 
-  const peers = await listRoomPresence(parsed.data.roomId, session.user.id);
-  return NextResponse.json({ ok: true, peers });
+  const payload = await withVoice(session.user.id, parsed.data.roomId);
+  return NextResponse.json({
+    ok: true,
+    ...payload,
+    syncedMicOn: micOn,
+  });
 }
 
 export async function DELETE(request: Request) {

@@ -47,3 +47,16 @@ export function seatKeyAt(x: number, y: number, sitting: boolean): string | null
   const seat = listSeats().find((item) => Math.hypot(item.x - x, item.y - y) < 14);
   return seat?.key || null;
 }
+
+/** Posición estable en el recibidor para quien está en Discord pero aún no abrió Rooms. */
+export function voiceStandPosition(userId: string, index: number): { x: number; y: number } {
+  const baseX = ROOM_DESTINATIONS.hall[0];
+  const baseY = ROOM_DESTINATIONS.hall[1];
+  const col = index % 5;
+  const row = Math.floor(index / 5);
+  const hash = [...userId].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  return {
+    x: baseX - 80 + col * 40 + (hash % 7),
+    y: baseY - 20 + row * 36 + ((hash >> 3) % 5),
+  };
+}
