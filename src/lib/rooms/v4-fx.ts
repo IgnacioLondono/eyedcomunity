@@ -223,42 +223,60 @@ export function drawSleepAvatar(
   name: string,
   self: boolean,
   time: number,
+  avatarImage?: CanvasImageSource | null,
 ) {
-  const hair = self ? "#403049" : "#4a3a30";
   const cover = self ? "#a893cc" : "#9b85bf";
+  const pillow = "#e8dff6";
   ctx.save();
   ctx.translate(x, y);
-  circle(ctx, 0, -20, 12, "#d8ae98");
-  ctx.fillStyle = hair;
+  // Sombra suave bajo la cama
+  oval(ctx, 0, 10, 28, 8, "#25313c33");
+  // Almohada + manta horizontal (cabeza al norte), tamaño de media plaza.
+  ctx.fillStyle = pillow;
   ctx.beginPath();
-  ctx.ellipse(0, -25, 12, 8, 0, 0, Math.PI * 2);
+  ctx.roundRect(-18, -18, 36, 14, 5);
   ctx.fill();
-  ctx.strokeStyle = "#624739";
-  ctx.lineWidth = 1.5;
-  for (const d of [-4, 4]) {
-    ctx.beginPath();
-    ctx.moveTo(d - 2, -18);
-    ctx.lineTo(d + 2, -18);
-    ctx.stroke();
-  }
   ctx.fillStyle = cover;
   ctx.beginPath();
-  ctx.roundRect(-29, -5, 58, 102, 6);
+  ctx.roundRect(-22, -6, 44, 34, 8);
   ctx.fill();
   ctx.strokeStyle = "#d9c8ec";
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = 1.2;
   ctx.stroke();
-  ctx.fillStyle = "#e2d3ee";
-  ctx.beginPath();
-  ctx.roundRect(-27, -4, 54, 12, 4);
-  ctx.fill();
-  ctx.font = "bold 12px system-ui";
-  ctx.textAlign = "center";
-  ctx.fillStyle = "#39304b";
-  ctx.fillText(self ? "Tú" : name, 0, 25);
+  // Cabeza / foto Discord
+  const headY = -22;
+  if (avatarImage) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(0, headY, 11, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(avatarImage, -11, headY - 11, 22, 22);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(0, headY, 11, 0, Math.PI * 2);
+    ctx.strokeStyle = "rgba(255,255,255,.55)";
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+  } else {
+    circle(ctx, 0, headY, 11, "#d8ae98", "#eee5ee", 1.4);
+  }
+  // Zzz
   ctx.fillStyle = "#f7edff";
-  ctx.font = "bold 15px system-ui";
-  ctx.fillText("Z z", 17, -32 + Math.sin(time * 0.003) * 3);
+  ctx.font = "bold 13px system-ui";
+  ctx.textAlign = "left";
+  ctx.fillText("Z z", 14, headY - 8 + Math.sin(time * 0.003) * 2);
+  // Nombre encima, no sobre la manta
+  const label = self ? `${name} · tú` : name;
+  ctx.font = "bold 11px system-ui";
+  const width = ctx.measureText(label).width + 10;
+  ctx.fillStyle = "#231c32e8";
+  ctx.beginPath();
+  ctx.roundRect(-width / 2, headY - 28, width, 15, 5);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.fillText(label, 0, headY - 17);
   ctx.restore();
 }
 

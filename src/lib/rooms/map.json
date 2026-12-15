@@ -698,8 +698,8 @@
           {
             "id": "bedroom_bed_left",
             "label": "Dormir · lado izquierdo",
-            "x": 1107,
-            "y": 396,
+            "x": 1105,
+            "y": 418,
             "ax": 1045,
             "ay": 450,
             "facing": "N"
@@ -707,8 +707,8 @@
           {
             "id": "bedroom_bed_right",
             "label": "Dormir · lado derecho",
-            "x": 1169,
-            "y": 396,
+            "x": 1170,
+            "y": 418,
             "ax": 1175,
             "ay": 523,
             "facing": "N"
@@ -806,8 +806,19 @@
         "label": "Nadar",
         "ax": 480,
         "ay": 630,
-        "x": 470,
-        "y": 680
+        "x": 355,
+        "y": 730,
+        "capacity": 8,
+        "slots": [
+          { "id": "pool_1", "label": "Nadar · 1", "x": 250, "y": 700, "ax": 480, "ay": 630, "facing": "S" },
+          { "id": "pool_2", "label": "Nadar · 2", "x": 310, "y": 700, "ax": 480, "ay": 630, "facing": "S" },
+          { "id": "pool_3", "label": "Nadar · 3", "x": 370, "y": 700, "ax": 480, "ay": 630, "facing": "S" },
+          { "id": "pool_4", "label": "Nadar · 4", "x": 430, "y": 700, "ax": 480, "ay": 630, "facing": "S" },
+          { "id": "pool_5", "label": "Nadar · 5", "x": 250, "y": 760, "ax": 480, "ay": 630, "facing": "N" },
+          { "id": "pool_6", "label": "Nadar · 6", "x": 310, "y": 760, "ax": 480, "ay": 630, "facing": "N" },
+          { "id": "pool_7", "label": "Nadar · 7", "x": 370, "y": 760, "ax": 480, "ay": 630, "facing": "N" },
+          { "id": "pool_8", "label": "Nadar · 8", "x": 430, "y": 760, "ax": 480, "ay": 630, "facing": "N" }
+        ]
       }
     },
     {
@@ -1341,7 +1352,13 @@
         "ax": 1306,
         "ay": 443,
         "x": 1306,
-        "y": 388
+        "y": 388,
+        "capacity": 3,
+        "slots": [
+          { "id": "bath_tub_1", "label": "Bañera · plaza 1", "x": 1280, "y": 385, "ax": 1306, "ay": 443, "facing": "S" },
+          { "id": "bath_tub_2", "label": "Bañera · plaza 2", "x": 1306, "y": 388, "ax": 1306, "ay": 443, "facing": "S" },
+          { "id": "bath_tub_3", "label": "Bañera · plaza 3", "x": 1332, "y": 385, "ax": 1306, "ay": 443, "facing": "S" }
+        ]
       }
     },
     {

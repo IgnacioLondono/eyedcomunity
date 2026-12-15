@@ -280,6 +280,15 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       return s.peers.some((peer) => peer.seatKey === action.id);
     };
 
+    const freeSlotFor = (parentId: string) => {
+      const slots = actions.filter((action) => (
+        action.id === parentId
+        || action.id.startsWith(`${parentId}_`)
+        || action.object.id === parentId
+      ));
+      return slots.find((slot) => !takenAction(slot)) || null;
+    };
+
     const say = (text: string) => {
       stateRef.current.status = text;
       setHud((current) => ({ ...current, status: text }));
@@ -445,8 +454,32 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         return;
       }
       const nearby = localActions();
-      const target = forcedId ? actions.find((item) => item.id === forcedId) : nearby[0];
+      let target = forcedId ? actions.find((item) => item.id === forcedId) : nearby[0];
+      // Si piden el objeto padre (cama/piscina/bañera), tomar plaza libre.
+      if (forcedId && (!target || takenAction(target))) {
+        const parent = roomMap.objects.find((object) => object.id === forcedId || object.interaction?.id === forcedId);
+        if (parent?.interaction?.slots?.length) {
+          target = freeSlotFor(parent.id) || undefined;
+          if (!target) {
+            say(parent.interaction.kind === "swim"
+              ? "La piscina está llena."
+              : parent.interaction.kind === "bath"
+                ? "La bañera está llena."
+                : "No hay sitio libre.");
+            return;
+          }
+        }
+      }
       if (target && Math.hypot(target.ax - stateRef.current.x, target.ay - stateRef.current.y) < 160) {
+        if (takenAction(target) && stateRef.current.mode?.id !== target.id) {
+          const alt = freeSlotFor(target.object.id);
+          if (alt) {
+            useAction(alt);
+            return;
+          }
+          say("Ese sitio está ocupado.");
+          return;
+        }
         useAction(target);
         return;
       }
@@ -535,19 +568,33 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       if (object?.interaction) {
         const interaction = object.interaction;
         if (interaction.slots?.length) {
-          const slot = [...interaction.slots].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
-          useAction({
-            ...interaction,
-            id: slot.id,
-            label: slot.label,
-            x: slot.x,
-            y: slot.y,
-            ax: slot.ax,
-            ay: slot.ay,
-            capacity: 1,
-            slots: undefined,
-            object,
-          });
+          const ranked = [...interaction.slots]
+            .map((slot) => ({
+              ...interaction,
+              id: slot.id,
+              label: slot.label,
+              x: slot.x,
+              y: slot.y,
+              ax: slot.ax,
+              ay: slot.ay,
+              capacity: 1,
+              slots: undefined,
+              object,
+              facing: slot.facing,
+            }))
+            .sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+          const free = ranked.find((slot) => !takenAction(slot));
+          if (!free) {
+            say(interaction.kind === "swim"
+              ? "La piscina está llena."
+              : interaction.kind === "bath"
+                ? "La bañera está llena."
+                : interaction.kind === "sleep"
+                  ? "La cama está ocupada."
+                  : "No hay sitio libre.");
+            return;
+          }
+          useAction(free);
         } else {
           useAction({ ...interaction, object });
         }
@@ -630,7 +677,16 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       time: number,
     ) => {
       if (peer.modeKind === "sleep" || peer.pose === "sleep") {
-        drawSleepAvatar(ctx, peer.x, peer.y, peer.name, Boolean(peer.self), time);
+        const sleepAvatar = getAvatar(peer.image);
+        drawSleepAvatar(
+          ctx,
+          peer.x,
+          peer.y,
+          peer.name,
+          Boolean(peer.self),
+          time,
+          sleepAvatar?.complete && sleepAvatar.naturalWidth ? sleepAvatar : null,
+        );
         return;
       }
       if (peer.self && peer.modeKind === "toilet") {
