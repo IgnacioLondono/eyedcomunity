@@ -54,7 +54,13 @@ export function CommunityLiveEvents() {
         return;
       }
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => router.refresh(), 500);
+      // Lobby: no martillar el fan-out de Discord en cada presence tick.
+      const delay = type === "presence.changed" && pathname.startsWith("/lobby")
+        ? 12_000
+        : type === "ranking.invalidated" && pathname.startsWith("/lobby")
+          ? 8_000
+          : 500;
+      timer = setTimeout(() => router.refresh(), delay);
     };
     const listeners = EVENT_TYPES.map((type) => {
       const listener = () => refresh(type);

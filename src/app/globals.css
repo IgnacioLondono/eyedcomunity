@@ -300,6 +300,32 @@ button { font: inherit; }
 .post header .post-delete { margin-left: auto; border: 0; color: #837b89; background: transparent; cursor: pointer; }
 .circle-photo { position: relative; width: 100%; aspect-ratio: 16 / 10; margin-top: 1rem; overflow: hidden; border-radius: 13px; background: #0b0a0f; }
 .circle-photo img { object-fit: contain; }
+.circle-post-actions {
+  display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .85rem; padding-top: .75rem;
+  border-top: 1px solid var(--line);
+}
+.circle-react {
+  display: inline-flex; align-items: center; gap: .35rem; min-height: 32px; padding: .25rem .55rem;
+  border: 1px solid rgba(255,255,255,.08); border-radius: 999px; color: #9d97a8;
+  background: rgba(255,255,255,.03); cursor: pointer; font-size: .68rem;
+}
+.circle-react:hover { color: #e8e2f2; background: rgba(255,255,255,.06); }
+.circle-react.active { color: #d4b8ff; border-color: rgba(180,154,243,.35); background: rgba(112,81,166,.18); }
+.circle-react:disabled { opacity: .55; cursor: wait; }
+.circle-comments {
+  display: grid; gap: .55rem; margin-top: .75rem; padding: .7rem; border-radius: 12px;
+  border: 1px solid rgba(255,255,255,.06); background: rgba(0,0,0,.16);
+}
+.circle-comment strong, .circle-comment p, .circle-comment small { display: block; }
+.circle-comment strong { font-size: .74rem; color: #efe7fa; }
+.circle-comment p { margin: .2rem 0; color: #d2ced7; font-size: .78rem; line-height: 1.45; }
+.circle-comment small { color: #6f6a75; font-size: .62rem; }
+.circle-comment-form { display: grid; grid-template-columns: 1fr auto; gap: .4rem; }
+.circle-comment-form input {
+  min-height: 36px; border: 1px solid rgba(255,255,255,.08); border-radius: 10px;
+  padding: 0 .7rem; color: #efe7fa; background: rgba(255,255,255,.04); outline: 0;
+}
+.circle-comment-form button { min-width: 38px; }
 .circle-members-panel .panel-heading strong { color: #c2a9f1; background: rgba(157,108,255,.1); }
 .circle-member-list, .party-participants { display: grid; gap: .55rem; margin-top: .8rem; }
 .circle-member-row, .party-participants > div { display: grid; grid-template-columns: 34px 1fr auto; align-items: center; gap: .7rem; }

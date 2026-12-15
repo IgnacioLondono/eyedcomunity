@@ -26,6 +26,23 @@ export interface CirclePost extends RowDataPacket {
   createdAt: Date;
 }
 
+export type CircleReactionEmoji = "like" | "love" | "fire";
+
+export interface CirclePostReactionSummary {
+  emoji: CircleReactionEmoji;
+  count: number;
+  reacted: boolean;
+}
+
+export interface CirclePostComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  content: string;
+  createdAt: string;
+}
+
 export async function upsertCommunityUser(userId: string, displayName?: string | null) {
   await ensureMigrations();
   await getPool().query(
@@ -331,6 +348,143 @@ export async function removeCircleMember(ownerId: string, circleId: string, memb
   } finally {
     connection.release();
   }
+}
+
+async function assertCirclePostAccess(viewerId: string, postId: string) {
+  const [rows] = await getPool().query<Array<RowDataPacket & { circle_id: string }>>(
+    `SELECT p.circle_id
+     FROM circle_posts p
+     INNER JOIN circle_members cm ON cm.circle_id = p.circle_id AND cm.user_id = ?
+     WHERE p.id = ?
+     LIMIT 1`,
+    [viewerId, postId],
+  );
+  if (!rows[0]) throw new CirclePermissionError();
+  return rows[0].circle_id;
+}
+
+export async function listPostReactions(viewerId: string, postIds: string[]) {
+  await ensureMigrations();
+  if (!postIds.length) return new Map<string, CirclePostReactionSummary[]>();
+  const placeholders = postIds.map(() => "?").join(",");
+  const [rows] = await getPool().query<Array<RowDataPacket & {
+    postId: string;
+    emoji: string;
+    count: number;
+    reacted: number;
+  }>>(
+    `SELECT r.post_id AS postId, r.emoji,
+       COUNT(*) AS count,
+       SUM(CASE WHEN r.user_id = ? THEN 1 ELSE 0 END) AS reacted
+     FROM circle_post_reactions r
+     INNER JOIN circle_posts p ON p.id = r.post_id
+     INNER JOIN circle_members cm ON cm.circle_id = p.circle_id AND cm.user_id = ?
+     WHERE r.post_id IN (${placeholders})
+     GROUP BY r.post_id, r.emoji`,
+    [viewerId, viewerId, ...postIds],
+  );
+  const map = new Map<string, CirclePostReactionSummary[]>();
+  for (const row of rows) {
+    const list = map.get(row.postId) || [];
+    list.push({
+      emoji: row.emoji as CircleReactionEmoji,
+      count: Number(row.count) || 0,
+      reacted: Number(row.reacted) > 0,
+    });
+    map.set(row.postId, list);
+  }
+  return map;
+}
+
+export async function togglePostReaction(userId: string, postId: string, emoji: CircleReactionEmoji) {
+  await ensureMigrations();
+  await assertCirclePostAccess(userId, postId);
+  await upsertCommunityUser(userId);
+  const pool = getPool();
+  const [existing] = await pool.query<Array<RowDataPacket>>(
+    "SELECT 1 AS ok FROM circle_post_reactions WHERE post_id = ? AND user_id = ? AND emoji = ? LIMIT 1",
+    [postId, userId, emoji],
+  );
+  if (existing[0]) {
+    await pool.query(
+      "DELETE FROM circle_post_reactions WHERE post_id = ? AND user_id = ? AND emoji = ?",
+      [postId, userId, emoji],
+    );
+    return { reacted: false };
+  }
+  await pool.query(
+    "INSERT INTO circle_post_reactions (post_id, user_id, emoji) VALUES (?, ?, ?)",
+    [postId, userId, emoji],
+  );
+  return { reacted: true };
+}
+
+export async function listPostComments(viewerId: string, postId: string) {
+  await ensureMigrations();
+  await assertCirclePostAccess(viewerId, postId);
+  const [rows] = await getPool().query<Array<RowDataPacket & {
+    id: string;
+    postId: string;
+    authorId: string;
+    authorName: string | null;
+    content: string;
+    createdAt: Date;
+  }>>(
+    `SELECT c.id, c.post_id AS postId, c.author_id AS authorId,
+       COALESCE(u.display_name, c.author_id) AS authorName,
+       c.content, c.created_at AS createdAt
+     FROM circle_post_comments c
+     LEFT JOIN community_users u ON u.discord_id = c.author_id
+     WHERE c.post_id = ?
+     ORDER BY c.created_at ASC
+     LIMIT 200`,
+    [postId],
+  );
+  return rows.map((row) => ({
+    id: String(row.id),
+    postId: String(row.postId),
+    authorId: String(row.authorId),
+    authorName: String(row.authorName || row.authorId),
+    content: String(row.content),
+    createdAt: new Date(row.createdAt).toISOString(),
+  }));
+}
+
+export async function createPostComment(userId: string, postId: string, content: string) {
+  await ensureMigrations();
+  await assertCirclePostAccess(userId, postId);
+  const trimmed = content.trim().slice(0, 1000);
+  if (!trimmed) throw new CirclePermissionError("El comentario no puede estar vacío");
+  await upsertCommunityUser(userId);
+  const id = randomUUID();
+  await getPool().query(
+    "INSERT INTO circle_post_comments (id, post_id, author_id, content) VALUES (?, ?, ?, ?)",
+    [id, postId, userId, trimmed],
+  );
+  return {
+    id,
+    postId,
+    authorId: userId,
+    authorName: userId,
+    content: trimmed,
+    createdAt: new Date().toISOString(),
+  } satisfies CirclePostComment;
+}
+
+export async function deletePostComment(userId: string, commentId: string) {
+  await ensureMigrations();
+  const [rows] = await getPool().query<Array<RowDataPacket & { author_id: string; post_id: string }>>(
+    "SELECT author_id, post_id FROM circle_post_comments WHERE id = ? LIMIT 1",
+    [commentId],
+  );
+  if (!rows[0]) return false;
+  await assertCirclePostAccess(userId, rows[0].post_id);
+  if (rows[0].author_id !== userId) throw new CirclePermissionError();
+  const [result] = await getPool().query<ResultSetHeader>(
+    "DELETE FROM circle_post_comments WHERE id = ? AND author_id = ?",
+    [commentId, userId],
+  );
+  return result.affectedRows > 0;
 }
 
 export class CirclePermissionError extends Error {

@@ -85,3 +85,24 @@ export const circlePostMedia = mysqlTable("circle_post_media", {
   primaryKey({ columns: [table.postId, table.mediaId] }),
   uniqueIndex("circle_post_media_asset_uq").on(table.mediaId),
 ]);
+
+export const circlePostReactions = mysqlTable("circle_post_reactions", {
+  postId: char("post_id", { length: 36 }).notNull().references(() => circlePosts.id, { onDelete: "cascade" }),
+  userId: varchar("user_id", { length: 25 }).notNull().references(() => communityUsers.discordId, { onDelete: "cascade" }),
+  emoji: varchar("emoji", { length: 16 }).notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  primaryKey({ columns: [table.postId, table.userId, table.emoji] }),
+  index("circle_post_reactions_user_idx").on(table.userId),
+]);
+
+export const circlePostComments = mysqlTable("circle_post_comments", {
+  id: char("id", { length: 36 }).primaryKey(),
+  postId: char("post_id", { length: 36 }).notNull().references(() => circlePosts.id, { onDelete: "cascade" }),
+  authorId: varchar("author_id", { length: 25 }).notNull().references(() => communityUsers.discordId, { onDelete: "cascade" }),
+  content: text("content").notNull(),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => [
+  index("circle_post_comments_post_idx").on(table.postId, table.createdAt),
+  index("circle_post_comments_author_idx").on(table.authorId),
+]);

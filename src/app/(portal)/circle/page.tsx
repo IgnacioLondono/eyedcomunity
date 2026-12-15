@@ -3,7 +3,7 @@ import { Plus } from "lucide-react";
 import { CircleClient } from "@/components/circle-client";
 import { PageHeader } from "@/components/page-header";
 import { requireCommunityViewer } from "@/lib/community-auth";
-import { listCirclePosts, listCircles } from "@/lib/circle-store";
+import { listCirclePosts, listCircles, listPostReactions } from "@/lib/circle-store";
 import { getCommunityDirectory } from "@/lib/eyedbot-api";
 
 export const dynamic = "force-dynamic";
@@ -16,7 +16,9 @@ export default async function CirclePage() {
   }> = [];
   let posts: Array<{
     id: string; circleId: string; circleName: string; authorId: string; authorName: string;
-    authorAvatarId: string | null; content: string; mediaId: string | null; createdAt: string;
+    authorAvatarId: string | null; authorAvatarUrl: string | null; content: string; mediaId: string | null;
+    createdAt: string;
+    reactions: Array<{ emoji: "like" | "love" | "fire"; count: number; reacted: boolean }>;
   }> = [];
   let directory: Array<{
     id: string; username: string; displayName: string; avatarUrl: string | null; status?: string;
@@ -30,6 +32,11 @@ export default async function CirclePage() {
       listCirclePosts(viewerId),
       getCommunityDirectory(viewerId).catch(() => []),
     ]);
+    const directoryMap = new Map(members.map((member) => [member.id, member]));
+    const reactionsMap = await listPostReactions(
+      viewerId,
+      storedPosts.map((post) => post.id),
+    ).catch(() => new Map());
     circles = storedCircles.map((circle) => ({
       id: circle.id,
       name: circle.name,
@@ -38,17 +45,22 @@ export default async function CirclePage() {
       role: circle.role,
       memberCount: circle.memberCount,
     }));
-    posts = storedPosts.map((post) => ({
-      id: post.id,
-      circleId: post.circleId,
-      circleName: post.circleName,
-      authorId: post.authorId,
-      authorName: post.authorName,
-      authorAvatarId: post.authorAvatarId,
-      content: post.content,
-      mediaId: post.mediaId,
-      createdAt: new Date(post.createdAt).toISOString(),
-    }));
+    posts = storedPosts.map((post) => {
+      const author = directoryMap.get(post.authorId);
+      return {
+        id: post.id,
+        circleId: post.circleId,
+        circleName: post.circleName,
+        authorId: post.authorId,
+        authorName: author?.displayName || post.authorName,
+        authorAvatarId: post.authorAvatarId,
+        authorAvatarUrl: author?.avatarUrl || null,
+        content: post.content,
+        mediaId: post.mediaId,
+        createdAt: new Date(post.createdAt).toISOString(),
+        reactions: reactionsMap.get(post.id) || [],
+      };
+    });
     directory = members.map((member) => ({
       id: member.id,
       username: member.username,
