@@ -14,7 +14,7 @@ export function WrappedActions(props: WrappedCardInput) {
   const [message, setMessage] = useState("");
 
   async function buildFile() {
-    const canvas = renderWrappedCard(props);
+    const canvas = await renderWrappedCard(props);
     const blob = await canvasToPngBlob(canvas);
     return new File([blob], `eyed-wrapped-${props.year}.png`, { type: "image/png" });
   }
@@ -26,7 +26,7 @@ export function WrappedActions(props: WrappedCardInput) {
       const file = await buildFile();
       const data: ShareData = {
         title: `Mi Eyed Wrapped ${props.year}`,
-        text: `Mira mi Eyed Wrapped ${props.year}: ${props.messages.toLocaleString("es")} mensajes, ${props.voiceHours}h en voz.`,
+        text: `Mi Eyed Wrapped ${props.year}: nivel ${props.level}, ${props.messages.toLocaleString("es")} mensajes, ${props.voiceHours}h en voz.`,
         files: [file],
       };
       if (navigator.canShare?.({ files: [file] })) {

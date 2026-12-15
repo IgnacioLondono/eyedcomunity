@@ -114,7 +114,7 @@ export type Challenge = {
   definition: { title: string; description: string; metric: string; target: number };
   progress: number;
   completed: boolean;
-  reward: { eyedCoins: number };
+  reward: { xp: number; eyedCoins?: number };
   claimed: boolean;
   claimedAt: string | null;
 };
@@ -128,8 +128,8 @@ export type CommunityChallenges = RequestMetadata & {
 export type ChallengeClaim = RequestMetadata & {
   claimed: true;
   challengeId: string;
-  reward: { eyedCoins: number };
-  balance: number;
+  reward: { xp: number; eyedCoins?: number };
+  level?: { xp: number; level: number } | null;
 };
 
 export type Achievement = {
@@ -138,7 +138,7 @@ export type Achievement = {
   progress: number;
   unlocked: boolean;
   unlockedAt: string | null;
-  reward: { eyedCoins: number };
+  reward: { xp: number; eyedCoins?: number };
 };
 
 export type CommunityAchievements = RequestMetadata & {
