@@ -10,6 +10,7 @@ import {
   Check,
   Construction,
   Gift,
+  House,
   LayoutDashboard,
   PartyPopper,
   Power,
@@ -34,6 +35,7 @@ const featureMeta: Record<CommunityFeatureKey, { label: string; description: str
   circle: { label: "EyedCircle", description: "Espacio privado entre amigos.", icon: Radio },
   plans: { label: "Quedadas", description: "Planes y quedadas de la comunidad.", icon: CalendarDays },
   party: { label: "EyedParty", description: "Salas y partidas colaborativas.", icon: PartyPopper },
+  rooms: { label: "Eyed Rooms", description: "Casa virtual con presencia y anillo de voz.", icon: House },
   challenges: { label: "Retos", description: "Desafíos semanales con premios.", icon: Gift },
   shop: { label: "Tienda", description: "Catálogo de productos con EyedCoins.", icon: ShoppingBag },
 };

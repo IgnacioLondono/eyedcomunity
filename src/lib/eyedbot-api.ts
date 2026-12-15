@@ -188,14 +188,17 @@ const wrappedSchema = z.object({
   highlights: z.array(z.string()),
   ...requestMetadata,
 });
-const featureKeySchema = z.enum([
+const featureKeyList = [
   "activity", "achievements", "wrapped", "server", "lobby",
-  "ranking", "circle", "plans", "party", "challenges", "shop",
-]);
+  "ranking", "circle", "plans", "party", "rooms", "challenges", "shop",
+] as const;
+const featureKeySchema = z.enum(featureKeyList);
 const communitySettingsSchema = z.object({
   maintenance: z.boolean(),
   achievementNotifications: z.boolean(),
-  features: z.record(featureKeySchema, z.boolean()),
+  features: z.record(featureKeySchema, z.boolean()).transform((features) => (
+    Object.fromEntries(featureKeyList.map((key) => [key, features[key] !== false])) as Record<(typeof featureKeyList)[number], boolean>
+  )),
   updatedAt: nullableIso,
   updatedBy: snowflake.nullable(),
 });

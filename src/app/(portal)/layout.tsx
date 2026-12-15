@@ -8,7 +8,7 @@ import type { CommunityFeatureKey } from "@/lib/types";
 
 const defaultFeatures = Object.fromEntries([
   "activity", "achievements", "wrapped", "server", "lobby",
-  "ranking", "circle", "plans", "party", "challenges", "shop",
+  "ranking", "circle", "plans", "party", "rooms", "challenges", "shop",
 ].map((key) => [key, true])) as Record<CommunityFeatureKey, boolean>;
 
 export default async function PortalLayout({ children }: { children: React.ReactNode }) {

@@ -451,6 +451,30 @@ button { font: inherit; }
 .wrapped-summary { grid-template-columns: repeat(4, 1fr); }.wrapped-summary div { min-height: 170px; justify-content: center; }.wrapped-summary small { color: #68636e; margin-top: .35rem; font-size: .62rem; }.wrapped-highlights { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: 0 2rem; min-height: 390px; padding: clamp(2rem, 5vw, 4rem); text-align: left; }.wrapped-highlights > div { grid-row: 1 / span 4; }.wrapped-highlights h2 { font-size: 2.6rem; line-height: 1; letter-spacing: -.05em; }.wrapped-highlights p { display: grid; grid-template-columns: 34px 1fr; gap: .7rem; align-items: center; margin: 0; }.wrapped-highlights p span { color: var(--violet); font-family: var(--font-mono); font-size: .65rem; }
 .wrapped-finale { min-height: 680px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }.wrapped-finale > svg { color: var(--violet); width: 34px; height: 34px; margin-bottom: 1.4rem; }.wrapped-finale h2 { margin: .8rem 0; font-size: clamp(3rem, 8vw, 6rem); line-height: .92; letter-spacing: -.07em; }.wrapped-finale > p { color: var(--muted); }.wrapped-finale > a { display: flex; align-items: center; gap: .4rem; margin-top: 1.2rem; color: #8e779f; font-size: .72rem; }
 
+.rooms-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 1rem; align-items: start; }
+.rooms-stage { padding: 0; overflow: hidden; }
+.rooms-canvas { width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; outline: 0; background: #678862; }
+.rooms-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .8rem; padding: .9rem 1rem; border-top: 1px solid var(--line); background: rgba(0,0,0,.18); }
+.rooms-location { font-weight: 760; color: #d1b8f8; }
+.rooms-status { color: #e0d5f1; font-size: .82rem; margin-top: .2rem; }
+.rooms-settings { display: flex; flex-wrap: wrap; gap: .4rem; }
+.rooms-settings button { display: inline-flex; align-items: center; gap: .4rem; padding: .55rem .75rem; border: 1px solid var(--line); border-radius: 9px; color: #d8d0e6; background: #292236; cursor: pointer; }
+.rooms-settings button.active, .rooms-settings button:hover, .rooms-zones button.active, .rooms-zones button:hover { background: #7051a6; border-color: #b397e5; color: white; }
+.rooms-sidebar { display: grid; gap: 1rem; }
+.rooms-side-card .heading { color: #bdaed0; font-size: .7rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; margin: 0 0 .8rem; }
+.rooms-zones { display: grid; gap: .4rem; }
+.rooms-zones button { display: flex; align-items: center; justify-content: space-between; text-align: left; padding: .65rem .75rem; border: 1px solid var(--line); border-radius: 9px; color: inherit; background: #292236; cursor: pointer; }
+.rooms-zones button small { color: #c9b4e7; }
+.rooms-hint { color: var(--muted); font-size: .78rem; line-height: 1.55; margin: .9rem 0 0; }
+.rooms-voice-link { width: 100%; margin-top: .8rem; }
+.rooms-people { display: grid; gap: .55rem; }
+.rooms-person { display: flex; align-items: center; gap: .7rem; padding: .55rem 0; border-bottom: 1px solid rgba(255,255,255,.06); }
+.rooms-person:last-child { border-bottom: 0; }
+.rooms-person.speaking .rooms-dot { box-shadow: 0 0 0 3px rgba(126,215,165,.85), 0 0 18px rgba(126,215,165,.45); }
+.rooms-dot { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 760; background: #7958b3 center/cover no-repeat; color: white; flex: 0 0 auto; }
+.rooms-person strong, .rooms-person small { display: block; }
+.rooms-person small { color: var(--muted); margin-top: .15rem; font-size: .68rem; }
+
 .lobby-live { display: flex; align-items: center; gap: .4rem; padding: .65rem .8rem; border: 1px solid rgba(94,230,168,.15); border-radius: 10px; color: #91a99d; background: rgba(94,230,168,.04); font-size: .75rem; }.lobby-live svg, .lobby-live strong { color: #5ee6a8; }
 .lobby-welcome { display: flex; align-items: center; gap: .8rem; margin-bottom: 1rem; padding: .85rem 1rem; border: 1px solid rgba(157,108,255,.12); border-radius: 13px; background: rgba(157,108,255,.045); }.lobby-welcome > svg { color: var(--violet); }.lobby-welcome strong, .lobby-welcome span { display: block; }.lobby-welcome strong { font-size: .82rem; }.lobby-welcome span { color: var(--muted); margin-top: .18rem; font-size: .68rem; }
 .lobby-toolbar { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.6fr) auto; align-items: center; gap: .7rem; padding: .7rem; margin-bottom: 1rem; }.lobby-toolbar label { display: flex; align-items: center; gap: .55rem; padding: 0 .7rem; border: 1px solid var(--line); border-radius: 9px; color: #716c77; background: rgba(0,0,0,.14); }.lobby-toolbar input { width: 100%; height: 38px; border: 0; outline: 0; color: white; background: transparent; }.lobby-toolbar input::placeholder { color: #625d68; }.lobby-toolbar button { height: 34px; display: inline-flex; align-items: center; gap: .35rem; padding: 0 .7rem; border: 1px solid var(--line); border-radius: 9px; color: #8e8995; background: transparent; cursor: pointer; white-space: nowrap; font-size: .72rem; }.lobby-toolbar button.selected { color: #c2a9f1; border-color: rgba(157,108,255,.23); background: rgba(157,108,255,.08); }.lobby-toolbar > span { color: #68636e; padding-right: .5rem; font-size: .7rem; }.lobby-status-filters { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: flex-end; }
@@ -519,7 +543,7 @@ button { font: inherit; }
   .challenge-banner { grid-template-columns: auto 1fr; }.challenge-banner > span { grid-column: 2; }.challenge-card { grid-template-columns: 42px 1fr; }.challenge-card > b { grid-column: 2; }
   .roadmap-steps { grid-template-columns: 1fr; gap: .4rem; }.roadmap-steps > i { width: 1px; height: 20px; justify-self: center; }
   .integration-card { align-items: flex-start; flex-direction: column; }
-  .circle-layout, .party-board, .party-create-form { grid-template-columns: 1fr; }
+  .circle-layout, .party-board, .party-create-form, .rooms-layout { grid-template-columns: 1fr; }
   .member-grid { grid-template-columns: 1fr; }
   .public-profile-main { grid-template-columns: 82px 1fr; padding-inline: 1.2rem; }.public-avatar { width: 82px; height: 82px; }.public-profile-main .secondary-button { grid-column: 1 / -1; }.profile-badges { padding-left: 1.2rem; }
   .wrapped-opening { min-height: 620px; }.wrapped-glance { grid-template-columns: 1fr 1fr; }.wrapped-glance div { padding: .8rem; }

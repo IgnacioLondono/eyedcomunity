@@ -18,6 +18,7 @@ export type CommunityFeatureKey =
   | "circle"
   | "plans"
   | "party"
+  | "rooms"
   | "challenges"
   | "shop";
 
