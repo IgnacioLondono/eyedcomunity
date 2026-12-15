@@ -88,6 +88,12 @@ type LivePeer = RoomPresencePeer & {
   tx: number;
   ty: number;
   actionKind?: string | null;
+  /** Dirección visual inferida por el movimiento (N/S/E/W). */
+  walkFacing?: RoomFacing;
+  /** Timestamp del último desplazamiento significativo del objetivo. */
+  lastMoveAt?: number;
+  /** Hysteresis: evitar walk on/off entre ticks de sync. */
+  walkVisual?: boolean;
 };
 type ActionMode = {
   id: string;
@@ -127,7 +133,10 @@ function visibleLivePeers(peers: LivePeer[], inVoice: boolean): LivePeer[] {
   return peers.filter((peer) => !peer.voiceOnly);
 }
 /** Suavizado de peers: menor = más fluido (aprox. 1 - exp(-k*dt)). */
-const PEER_SMOOTH = 14;
+const PEER_SMOOTH = 10;
+const PEER_WALK_HOLD_MS = 220;
+const PEER_WALK_START_DIST = 2.2;
+const PEER_WALK_STOP_DIST = 0.55;
 const TIMED_MS = 4200;
 
 function depthSortY(
@@ -169,11 +178,20 @@ function facingToMirror(facing: RoomFacing | 1 | -1 | undefined): 1 | -1 {
   return 1;
 }
 
-function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
-  const existing = list.find((item) => item.userId === peer.userId);
+function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer, previousById?: Map<string, LivePeer>): LivePeer[] {
+  const existing = list.find((item) => item.userId === peer.userId)
+    || previousById?.get(peer.userId);
   if (existing) {
+    const dx = peer.x - existing.tx;
+    const dy = peer.y - existing.ty;
+    const moved = Math.hypot(dx, dy);
     existing.displayName = peer.displayName;
-    existing.avatarUrl = peer.avatarUrl;
+    // Evita recargar la textura si la URL es la misma (parpadeo del avatar).
+    if (peer.avatarUrl && peer.avatarUrl !== existing.avatarUrl) {
+      existing.avatarUrl = peer.avatarUrl;
+    } else if (!peer.avatarUrl) {
+      existing.avatarUrl = peer.avatarUrl;
+    }
     existing.facing = peer.facing;
     existing.sitting = peer.sitting;
     existing.seatKey = peer.seatKey;
@@ -192,6 +210,14 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
     } else if (!peer.sitting && !peer.seatKey) {
       existing.actionKind = null;
     }
+    if (moved > 0.75) {
+      existing.lastMoveAt = performance.now();
+      if (Math.abs(dx) >= Math.abs(dy)) {
+        existing.walkFacing = dx >= 0 ? "E" : "W";
+      } else {
+        existing.walkFacing = dy >= 0 ? "S" : "N";
+      }
+    }
     // Solo actualiza el objetivo; rx/ry se interpolan en el frame loop.
     existing.tx = peer.x;
     existing.ty = peer.y;
@@ -201,7 +227,9 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
     if (Math.hypot(peer.x - existing.rx, peer.y - existing.ry) > 140) {
       existing.rx = peer.x;
       existing.ry = peer.y;
+      existing.walkVisual = false;
     }
+    if (!list.includes(existing)) list.push(existing);
     return list;
   }
   return [
@@ -212,6 +240,9 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
       ry: peer.y,
       tx: peer.x,
       ty: peer.y,
+      lastMoveAt: 0,
+      walkVisual: false,
+      walkFacing: peer.facing < 0 ? "W" : "S",
     },
   ];
 }
@@ -739,9 +770,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       facing: 1 | -1;
       seatFacing?: RoomFacing | null;
       modeFacing?: RoomFacing | null;
+      walkFacing?: RoomFacing | null;
+      walking?: boolean;
     }): RoomFacing => {
       if (peer.self) return stateRef.current.facingCardinal;
-      return peer.seatFacing || peer.modeFacing || (peer.facing < 0 ? "W" : "S");
+      if (peer.seatFacing) return peer.seatFacing;
+      if (peer.modeFacing) return peer.modeFacing;
+      if (peer.walking && peer.walkFacing) return peer.walkFacing;
+      return peer.walkFacing || (peer.facing < 0 ? "W" : "S");
     };
 
     const drawAvatar = (
@@ -758,6 +794,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         modeKind?: string | null;
         pose?: string | null;
         seatFacing?: RoomFacing | null;
+        walkFacing?: RoomFacing | null;
         walking?: boolean;
       },
       time: number,
@@ -1024,14 +1061,20 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.stroke();
       }
 
+      const nowMs = performance.now();
       const alpha = 1 - Math.exp(-PEER_SMOOTH * dt);
       for (const peer of s.peers) {
         peer.rx += (peer.tx - peer.rx) * alpha;
         peer.ry += (peer.ty - peer.ry) * alpha;
-        if (Math.hypot(peer.tx - peer.rx, peer.ty - peer.ry) < 0.35) {
+        const dist = Math.hypot(peer.tx - peer.rx, peer.ty - peer.ry);
+        if (dist < 0.25) {
           peer.rx = peer.tx;
           peer.ry = peer.ty;
         }
+        // Hysteresis de caminata: no apagar el stride entre ticks de sync.
+        const held = nowMs - (peer.lastMoveAt || 0) < PEER_WALK_HOLD_MS;
+        if (!peer.walkVisual && (dist > PEER_WALK_START_DIST || held)) peer.walkVisual = true;
+        if (peer.walkVisual && dist < PEER_WALK_STOP_DIST && !held) peer.walkVisual = false;
       }
 
       const modeKindFromSeat = (seatKey: string | null, actionKind?: string | null) => {
@@ -1053,6 +1096,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           const seat = seats.find((item) => item.key === peer.seatKey);
           const modeKind = modeKindFromSeat(peer.seatKey, peer.actionKind);
           const poseLike = peer.sitting || isPoseKind(modeKind);
+          const walking = !poseLike && Boolean(peer.walkVisual);
           return {
             x: peer.rx,
             y: peer.ry,
@@ -1067,7 +1111,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             modeKind,
             pose: seat?.pose || (modeKind === "sleep" ? "sleep" : null),
             seatFacing: seat?.facing || null,
-            walking: !poseLike && Math.hypot(peer.tx - peer.rx, peer.ty - peer.ry) > 1.2,
+            walkFacing: peer.walkFacing || null,
+            walking,
           };
         }),
         {
@@ -1358,16 +1403,22 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               stateRef.current.toggles = { ...stateRef.current.toggles, ...message.toggles };
             }
             if ((message.type === "rooms.snapshot" || message.type === "peers") && Array.isArray(message.peers)) {
+              // Conserva rx/ry/walk* del estado actual (un snapshot no debe reiniciar el lerp).
+              const previousById = new Map(stateRef.current.peers.map((peer) => [peer.userId, peer]));
               let next: LivePeer[] = [];
               for (const peer of message.peers) {
                 if (peer.voiceOnly) continue;
-                next = upsertLivePeer(next, { ...peer, actionKind: peer.actionKind ?? null, voiceOnly: false });
+                next = upsertLivePeer(
+                  next,
+                  { ...peer, actionKind: peer.actionKind ?? null, voiceOnly: false },
+                  previousById,
+                );
               }
               // Conserva fantasmas de tu llamada (vienen de /api/rooms/voice, no del WS).
               for (const peer of stateRef.current.peers) {
                 if (!peer.voiceOnly) continue;
                 if (next.some((item) => item.userId === peer.userId)) continue;
-                next = upsertLivePeer(next, peer);
+                next = upsertLivePeer(next, peer, previousById);
               }
               stateRef.current.peers = next;
               publishUiPeers();
