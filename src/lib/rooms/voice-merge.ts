@@ -1,4 +1,3 @@
-import { voiceStandPosition } from "@/lib/rooms/map";
 import type {
   CommunityVoiceMember,
   CommunityVoiceState,
@@ -8,7 +7,7 @@ import type {
 export function mergeRoomPeersWithVoice(
   webPeers: RoomPresencePeer[],
   voice: CommunityVoiceState | null,
-  selfId: string,
+  _selfId: string,
 ): {
   peers: RoomPresencePeer[];
   selfVoice: CommunityVoiceMember | null;
@@ -27,6 +26,7 @@ export function mergeRoomPeersWithVoice(
   const focusById = new Map<string, CommunityVoiceMember>();
   for (const peer of focusPeers) focusById.set(peer.userId, peer);
 
+  // Solo gente que ya está en el mapa Rooms (WS/presencia). Sin fantasmas de Discord.
   const merged = webPeers.map((peer) => {
     const discord = focusById.get(peer.userId);
     if (!discord) {
@@ -53,35 +53,8 @@ export function mergeRoomPeersWithVoice(
     };
   });
 
-  const seen = new Set(merged.map((peer) => peer.userId));
-  const ghostPeers: RoomPresencePeer[] = [];
-  for (const discord of focusPeers) {
-    if (discord.userId === selfId || seen.has(discord.userId)) continue;
-    const spot = voiceStandPosition(discord.userId);
-    const discordMuted = discord.muted || discord.deafened;
-    ghostPeers.push({
-      userId: discord.userId,
-      displayName: discord.displayName,
-      avatarUrl: discord.avatarUrl,
-      x: spot.x,
-      y: spot.y,
-      facing: 1,
-      sitting: false,
-      seatKey: null,
-      speaking: false,
-      micOn: !discordMuted,
-      zoneId: "hall",
-      updatedAt: new Date().toISOString(),
-      inVoice: true,
-      voiceOnly: true,
-      channelId: discord.channelId,
-      channelName: discord.channelName,
-      discordMuted,
-    });
-  }
-
   return {
-    peers: [...merged, ...ghostPeers],
+    peers: merged,
     selfVoice: voice?.self || null,
     focusChannelName: voice?.self?.channelName || null,
   };
