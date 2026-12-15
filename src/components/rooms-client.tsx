@@ -45,8 +45,7 @@ type Props = {
 
 type LocalSeat = RoomSeat & { key: string; objectId: string };
 
-const SYNC_MS = 400;
-const POLL_MS = 700;
+const SYNC_MS = 900;
 
 function loadImage(src: string) {
   const image = new Image();
@@ -497,7 +496,9 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
   useEffect(() => {
     let cancelled = false;
     let syncTimer = 0;
-    let pollTimer = 0;
+    let inFlight = false;
+    let lastPeers: RoomPresencePeer[] = [];
+    let lastVoiceOkAt = 0;
 
     const payload = () => {
       const s = stateRef.current;
@@ -518,14 +519,24 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
     };
 
     const applyPresence = (data: PresenceResponse) => {
-      stateRef.current.peers = data.peers;
-      setPeersUi(data.peers);
+      // Si un poll viene vacío por lag, conserva la última lista unos segundos.
+      const peers = data.peers.length > 0 || Date.now() - lastVoiceOkAt > 8_000
+        ? data.peers
+        : lastPeers;
+      if (data.peers.length > 0) {
+        lastPeers = data.peers;
+        lastVoiceOkAt = Date.now();
+      }
+
+      stateRef.current.peers = peers;
+      setPeersUi(peers);
 
       const selfVoice = data.voice?.self || null;
       const inVoice = Boolean(data.voice?.inVoice && selfVoice);
       if (selfVoice) {
-        discordMuteLock.current = !selfVoice.micOn;
-        if (!selfVoice.micOn) {
+        const discordMuted = !selfVoice.micOn || selfVoice.muted || selfVoice.deafened;
+        discordMuteLock.current = discordMuted;
+        if (discordMuted) {
           stateRef.current.micOn = false;
           stateRef.current.speaking = false;
         }
@@ -535,14 +546,14 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
 
       setHud((current) => ({
         ...current,
-        peerCount: data.peers.length + 1,
+        peerCount: peers.length + 1,
         micOn: stateRef.current.micOn,
         speaking: stateRef.current.speaking && stateRef.current.micOn,
         inVoice,
-        channelName: data.voice?.focusChannelName || null,
+        channelName: data.voice?.focusChannelName || selfVoice?.channelName || null,
         liveCount: data.voice?.liveCount || 0,
         status: inVoice
-          ? `En llamada Discord · #${data.voice?.focusChannelName || "voz"} · ${Math.max(1, (data.voice?.liveCount || 1))} en el canal`
+          ? `En llamada Discord · #${data.voice?.focusChannelName || selfVoice?.channelName || "voz"} · ${Math.max(1, data.voice?.liveCount || 1)} en el canal`
           : current.status.startsWith("En llamada Discord")
             ? "Saliste del canal de voz · puedes seguir moviéndote en la casa."
             : current.status,
@@ -550,6 +561,8 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
     };
 
     const sync = async () => {
+      if (inFlight || cancelled) return;
+      inFlight = true;
       try {
         const response = await fetch("/api/rooms/presence", {
           method: "POST",
@@ -560,22 +573,13 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
         applyPresence(await response.json() as PresenceResponse);
       } catch {
         /* ignore transient sync errors */
-      }
-    };
-
-    const poll = async () => {
-      try {
-        const response = await fetch(`/api/rooms/presence?roomId=${encodeURIComponent(ROOM_ID)}`, { cache: "no-store" });
-        if (!response.ok || cancelled) return;
-        applyPresence(await response.json() as PresenceResponse);
-      } catch {
-        /* ignore */
+      } finally {
+        inFlight = false;
       }
     };
 
     void sync();
     syncTimer = window.setInterval(() => void sync(), SYNC_MS);
-    pollTimer = window.setInterval(() => void poll(), POLL_MS);
 
     const leave = () => {
       void fetch(`/api/rooms/presence?roomId=${encodeURIComponent(ROOM_ID)}`, {
@@ -588,7 +592,6 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
     return () => {
       cancelled = true;
       window.clearInterval(syncTimer);
-      window.clearInterval(pollTimer);
       window.removeEventListener("pagehide", leave);
       leave();
     };

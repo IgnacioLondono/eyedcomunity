@@ -9,6 +9,7 @@ import {
   upsertRoomPresence,
 } from "@/lib/rooms/presence-store";
 import { mergeRoomPeersWithVoice } from "@/lib/rooms/voice-merge";
+import type { CommunityVoiceState } from "@/lib/rooms/types";
 
 const payloadSchema = z.object({
   roomId: z.string().min(1).max(64).default(ROOM_ID),
@@ -24,9 +25,31 @@ const payloadSchema = z.object({
   avatarUrl: z.string().max(512).nullable(),
 });
 
-async function withVoice(userId: string, roomId: string) {
+declare global {
+  // Cache corto para no martillar EyedBot y no perder peers si falla un poll.
+  // eslint-disable-next-line no-var
+  var eyedRoomsVoiceCache: Map<string, { value: CommunityVoiceState; expiresAt: number }> | undefined;
+}
+
+function voiceCache() {
+  if (!global.eyedRoomsVoiceCache) global.eyedRoomsVoiceCache = new Map();
+  return global.eyedRoomsVoiceCache;
+}
+
+async function loadVoice(userId: string, options?: { fresh?: boolean }): Promise<CommunityVoiceState | null> {
+  const cached = voiceCache().get(userId);
+  if (!options?.fresh && cached && cached.expiresAt > Date.now()) return cached.value;
+  try {
+    const value = await getCommunityVoice(userId);
+    voiceCache().set(userId, { value, expiresAt: Date.now() + 800 });
+    return value;
+  } catch {
+    return cached?.value || null;
+  }
+}
+
+async function withVoice(userId: string, roomId: string, voice: CommunityVoiceState | null) {
   const webPeers = await listRoomPresence(roomId, userId);
-  const voice = await getCommunityVoice(userId).catch(() => null);
   const merged = mergeRoomPeersWithVoice(webPeers, voice, userId);
   return {
     roomId,
@@ -48,7 +71,8 @@ export async function GET(request: Request) {
   if (!session?.user?.id) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
 
   const roomId = new URL(request.url).searchParams.get("roomId") || ROOM_ID;
-  return NextResponse.json(await withVoice(session.user.id, roomId));
+  const voice = await loadVoice(session.user.id);
+  return NextResponse.json(await withVoice(session.user.id, roomId, voice));
 }
 
 export async function POST(request: Request) {
@@ -67,16 +91,9 @@ export async function POST(request: Request) {
     || session.user.name
     || "Miembro";
 
+  // Heartbeat primero (no bloquear presencia web por Discord).
   let micOn = parsed.data.micOn;
   let speaking = parsed.data.speaking;
-  const voice = await getCommunityVoice(session.user.id).catch(() => null);
-  if (voice?.self) {
-    // Si Discord te tiene muteado, el anillo se apaga aunque el panel diga lo contrario.
-    if (!voice.self.micOn) {
-      micOn = false;
-      speaking = false;
-    }
-  }
 
   await upsertRoomPresence(session.user.id, {
     ...parsed.data,
@@ -86,7 +103,21 @@ export async function POST(request: Request) {
     avatarUrl,
   });
 
-  const payload = await withVoice(session.user.id, parsed.data.roomId);
+  const voice = await loadVoice(session.user.id, { fresh: true });
+  if (voice?.self && !voice.self.micOn) {
+    micOn = false;
+    speaking = false;
+    // Reescribe mute real de Discord para que los demás lo vean.
+    await upsertRoomPresence(session.user.id, {
+      ...parsed.data,
+      micOn: false,
+      speaking: false,
+      displayName,
+      avatarUrl,
+    });
+  }
+
+  const payload = await withVoice(session.user.id, parsed.data.roomId, voice);
   return NextResponse.json({
     ok: true,
     ...payload,

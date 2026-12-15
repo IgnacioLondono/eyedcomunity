@@ -21,28 +21,34 @@ export function mergeRoomPeersWithVoice(
   const focusPeers = (voice?.focusPeers?.length
     ? voice.focusPeers
     : (voice?.peers || []).filter((peer) => peer.channelId === focusId)
-  ).filter((peer) => peer.userId !== selfId);
+  )
+    .filter((peer) => peer.userId !== selfId)
+    .slice()
+    .sort((left, right) => left.userId.localeCompare(right.userId));
 
   const merged = webPeers.map((peer) => {
     const discord = voiceById.get(peer.userId);
     if (!discord) return { ...peer, inVoice: false, voiceOnly: false };
+    const discordMuted = discord.muted || discord.deafened;
     return {
       ...peer,
       inVoice: true,
       voiceOnly: false,
       channelId: discord.channelId,
       channelName: discord.channelName,
-      discordMuted: discord.muted || discord.deafened,
-      micOn: discord.micOn ? peer.micOn : false,
-      speaking: discord.micOn ? peer.speaking : false,
+      discordMuted,
+      // Mute de Discord manda sobre el anillo web.
+      micOn: discordMuted ? false : peer.micOn,
+      speaking: discordMuted ? false : peer.speaking,
     };
   });
 
   const seen = new Set(merged.map((peer) => peer.userId));
   const ghostPeers: RoomPresencePeer[] = [];
-  focusPeers.forEach((discord, index) => {
-    if (seen.has(discord.userId)) return;
-    const spot = voiceStandPosition(discord.userId, index);
+  for (const discord of focusPeers) {
+    if (seen.has(discord.userId)) continue;
+    const spot = voiceStandPosition(discord.userId);
+    const discordMuted = discord.muted || discord.deafened;
     ghostPeers.push({
       userId: discord.userId,
       displayName: discord.displayName,
@@ -53,16 +59,16 @@ export function mergeRoomPeersWithVoice(
       sitting: false,
       seatKey: null,
       speaking: false,
-      micOn: discord.micOn,
+      micOn: !discordMuted,
       zoneId: "hall",
       updatedAt: new Date().toISOString(),
       inVoice: true,
       voiceOnly: true,
       channelId: discord.channelId,
       channelName: discord.channelName,
-      discordMuted: discord.muted || discord.deafened,
+      discordMuted,
     });
-  });
+  }
 
   return {
     peers: [...merged, ...ghostPeers],

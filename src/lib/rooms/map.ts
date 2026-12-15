@@ -48,13 +48,13 @@ export function seatKeyAt(x: number, y: number, sitting: boolean): string | null
   return seat?.key || null;
 }
 
-/** Posición estable en el recibidor para quien está en Discord pero aún no abrió Rooms. */
-export function voiceStandPosition(userId: string, index: number): { x: number; y: number } {
+/** Posición estable en el recibidor (solo hash de userId; no depende del orden de la lista). */
+export function voiceStandPosition(userId: string): { x: number; y: number } {
   const baseX = ROOM_DESTINATIONS.hall[0];
   const baseY = ROOM_DESTINATIONS.hall[1];
-  const col = index % 5;
-  const row = Math.floor(index / 5);
-  const hash = [...userId].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+  const hash = [...userId].reduce((sum, char, index) => sum + char.charCodeAt(0) * (index + 1), 0);
+  const col = hash % 5;
+  const row = Math.floor(hash / 5) % 4;
   return {
     x: baseX - 80 + col * 40 + (hash % 7),
     y: baseY - 20 + row * 36 + ((hash >> 3) % 5),

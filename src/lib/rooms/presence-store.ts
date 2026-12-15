@@ -5,7 +5,8 @@ import { ensureMigrations, getPool } from "@/lib/db";
 import { ROOM_ID } from "@/lib/rooms/map";
 import type { RoomPresencePayload, RoomPresencePeer } from "@/lib/rooms/types";
 
-const STALE_MS = 12_000;
+/** Ventana amplia: evita que un lag de sync/API haga “desaparecer” gente. */
+const STALE_MS = 45_000;
 
 type PresenceRow = RowDataPacket & {
   user_id: string;
@@ -85,10 +86,10 @@ export async function listRoomPresence(roomId = ROOM_ID, excludeUserId?: string)
     `SELECT user_id, display_name, avatar_url, x, y, facing, sitting, seat_key, speaking, mic_on, zone_id, updated_at
      FROM room_presence
      WHERE room_id = ?
-       AND updated_at >= (UTC_TIMESTAMP(3) - INTERVAL ? SECOND)
+       AND updated_at >= (CURRENT_TIMESTAMP(3) - INTERVAL ? SECOND)
        ${excludeUserId ? "AND user_id <> ?" : ""}
      ORDER BY y ASC`,
-    excludeUserId ? [roomId, STALE_MS / 1000, excludeUserId] : [roomId, STALE_MS / 1000],
+    excludeUserId ? [roomId, Math.ceil(STALE_MS / 1000), excludeUserId] : [roomId, Math.ceil(STALE_MS / 1000)],
   );
   return rows.map(mapPeer);
 }
