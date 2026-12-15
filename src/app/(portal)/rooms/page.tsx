@@ -1,21 +1,8 @@
-import dynamic from "next/dynamic";
 import { redirect } from "next/navigation";
 import { House } from "lucide-react";
 import { auth } from "@/auth";
 import { PageHeader } from "@/components/page-header";
-
-const RoomsClient = dynamic(
-  () => import("@/components/rooms-client").then((mod) => mod.RoomsClient),
-  {
-    ssr: false,
-    loading: () => (
-      <div className="rooms-loading panel">
-        <strong>Cargando Eyed Rooms…</strong>
-        <span>Preparando el mapa y la sincronización en vivo.</span>
-      </div>
-    ),
-  },
-);
+import { RoomsShell } from "@/components/rooms-shell";
 
 export default async function RoomsPage() {
   const session = await auth();
@@ -39,7 +26,7 @@ export default async function RoomsPage() {
           </div>
         )}
       />
-      <RoomsClient
+      <RoomsShell
         viewer={{
           id: session.user.id,
           name: session.user.name || "Miembro",
