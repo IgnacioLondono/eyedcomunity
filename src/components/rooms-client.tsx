@@ -25,6 +25,8 @@ import {
   ShowerHead,
   Flower2,
   Utensils,
+  ZoomIn,
+  ZoomOut,
   type LucideIcon,
 } from "lucide-react";
 import {
@@ -230,6 +232,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     keys: {} as Record<string, boolean>,
     night: false,
     showSeats: false,
+    cameraClose: false,
     micOn: true,
     speaking: false,
     peers: [] as LivePeer[],
@@ -248,6 +251,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     status: "Clic para caminar · toca el icono de mano para interactuar.",
     night: false,
     showSeats: false,
+    cameraClose: false,
     micOn: true,
     speaking: false,
     peerCount: 1,
@@ -261,6 +265,17 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const selfMuteLock = useRef(false);
   const roomsServerMute = useRef(false);
   const muteBusy = useRef(false);
+  const cameraRef = useRef({
+    close: false,
+    zoom: 1,
+    x: 0,
+    y: 0,
+    scale: 1,
+    offsetX: 0,
+    offsetY: 0,
+    cssW: roomMap.width,
+    cssH: roomMap.height,
+  });
 
   const seats = useMemo(() => listSeats(roomMap), []);
   const actions = useMemo(() => buildFxActions(roomMap.objects), []);
@@ -591,16 +606,23 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       if (free(s.x, Y)) s.y = Y;
     };
 
+    const screenToWorld = (clientX: number, clientY: number) => {
+      const rect = canvas.getBoundingClientRect();
+      const sx = clientX - rect.left;
+      const sy = clientY - rect.top;
+      const cam = cameraRef.current;
+      if (cam.close) {
+        return { x: cam.x + sx / cam.zoom, y: cam.y + sy / cam.zoom };
+      }
+      return {
+        x: (sx - cam.offsetX) / cam.scale,
+        y: (sy - cam.offsetY) / cam.scale,
+      };
+    };
+
     const pointerDown = (event: PointerEvent) => {
       canvas.focus();
-      const rect = canvas.getBoundingClientRect();
-      const scale = Math.min(rect.width / roomMap.width, rect.height / roomMap.height);
-      const drawW = roomMap.width * scale;
-      const drawH = roomMap.height * scale;
-      const offsetX = (rect.width - drawW) / 2;
-      const offsetY = (rect.height - drawH) / 2;
-      const x = (event.clientX - rect.left - offsetX) / scale;
-      const y = (event.clientY - rect.top - offsetY) / scale;
+      const { x, y } = screenToWorld(event.clientX, event.clientY);
       if (x < 0 || y < 0 || x > roomMap.width || y > roomMap.height) return;
 
       // Luces: clic en faroles/plafones cercanos
@@ -672,7 +694,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
 
     const keyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "e", " ", "n", "f"].includes(key)) {
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "e", " ", "n", "f", "c"].includes(key)) {
         event.preventDefault();
         if (key === "e" && !event.repeat) interact();
         else if (key === " " ) setSpeaking(stateRef.current.micOn);
@@ -683,6 +705,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           say(stateRef.current.night ? "Noche · clic en faroles para apagar/encender." : "Día.");
         } else if (key === "f" && !event.repeat) {
           void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.();
+        } else if (key === "c" && !event.repeat) {
+          (window as unknown as { __eyedRoomsCamera?: () => void }).__eyedRoomsCamera?.();
         } else stateRef.current.keys[key] = true;
       }
     };
@@ -842,6 +866,71 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
 
     let last = 0;
     let raf = 0;
+    const syncCanvasSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      const cssW = Math.max(1, rect.width);
+      const cssH = Math.max(1, rect.height);
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const nextW = Math.round(cssW * dpr);
+      const nextH = Math.round(cssH * dpr);
+      if (canvas.width !== nextW || canvas.height !== nextH) {
+        canvas.width = nextW;
+        canvas.height = nextH;
+      }
+      cameraRef.current.cssW = cssW;
+      cameraRef.current.cssH = cssH;
+      return { cssW, cssH, dpr };
+    };
+
+    const applyCamera = (s: typeof stateRef.current, dt: number, cssW: number, cssH: number, dpr: number) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, cssW, cssH);
+      ctx.fillStyle = "#15121d";
+      ctx.fillRect(0, 0, cssW, cssH);
+      ctx.imageSmoothingEnabled = true;
+
+      const close = Boolean(s.cameraClose);
+      if (close) {
+        // ~720px de mapa visibles en horizontal → personaje más cerca.
+        const zoom = Math.max(1.55, Math.min(3.2, cssW / 720));
+        const viewW = cssW / zoom;
+        const viewH = cssH / zoom;
+        const targetX = Math.min(Math.max(s.x - viewW / 2, 0), Math.max(0, roomMap.width - viewW));
+        const targetY = Math.min(Math.max(s.y - viewH / 2, 0), Math.max(0, roomMap.height - viewH));
+        const cam = cameraRef.current;
+        if (!cam.close) {
+          cam.x = targetX;
+          cam.y = targetY;
+        } else {
+          const follow = 1 - Math.exp(-7 * dt);
+          cam.x += (targetX - cam.x) * follow;
+          cam.y += (targetY - cam.y) * follow;
+        }
+        cam.close = true;
+        cam.zoom = zoom;
+        cam.scale = zoom;
+        cam.offsetX = 0;
+        cam.offsetY = 0;
+        ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -cam.x * dpr * zoom, -cam.y * dpr * zoom);
+        return;
+      }
+
+      const scale = Math.min(cssW / roomMap.width, cssH / roomMap.height);
+      const offsetX = (cssW - roomMap.width * scale) / 2;
+      const offsetY = (cssH - roomMap.height * scale) / 2;
+      cameraRef.current = {
+        ...cameraRef.current,
+        close: false,
+        zoom: scale,
+        scale,
+        x: 0,
+        y: 0,
+        offsetX,
+        offsetY,
+      };
+      ctx.setTransform(dpr * scale, 0, 0, dpr * scale, offsetX * dpr, offsetY * dpr);
+    };
+
     const loop = (time: number) => {
       const dt = Math.min((time - last) / 1000, 0.04) || 0;
       last = time;
@@ -887,7 +976,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       s.nearby = localActions().slice(0, 4);
       publishNearby();
 
-      ctx.clearRect(0, 0, roomMap.width, roomMap.height);
+      const { cssW, cssH, dpr } = syncCanvasSize();
+      applyCamera(s, dt, cssW, cssH, dpr);
+
       if (house.complete && house.naturalWidth) {
         ctx.drawImage(house, 0, 0, roomMap.width, roomMap.height);
       } else {
@@ -1022,15 +1113,50 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       lightDirty = true;
       setHud((current) => ({ ...current, night: stateRef.current.night }));
     };
+    (window as unknown as { __eyedRoomsCamera?: () => void }).__eyedRoomsCamera = () => {
+      const next = !stateRef.current.cameraClose;
+      stateRef.current.cameraClose = next;
+      try {
+        window.localStorage.setItem("eyed-rooms-camera-close", next ? "1" : "0");
+      } catch {
+        /* ignore */
+      }
+      setHud((current) => ({
+        ...current,
+        cameraClose: next,
+        status: next ? "Cámara cercana · te sigue por la casa." : "Cámara mapa · vista completa.",
+      }));
+    };
+
+    try {
+      const saved = window.localStorage.getItem("eyed-rooms-camera-close");
+      if (saved === "1") {
+        stateRef.current.cameraClose = true;
+        setHud((current) => ({ ...current, cameraClose: true }));
+      }
+    } catch {
+      /* ignore */
+    }
+
+    const onResize = () => syncCanvasSize();
+    window.addEventListener("resize", onResize);
+    const resizeObserver = typeof ResizeObserver !== "undefined"
+      ? new ResizeObserver(() => syncCanvasSize())
+      : null;
+    resizeObserver?.observe(canvas.parentElement || canvas);
+    syncCanvasSize();
 
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener("resize", onResize);
+      resizeObserver?.disconnect();
       canvas.removeEventListener("pointerdown", pointerDown);
       canvas.removeEventListener("keydown", keyDown);
       canvas.removeEventListener("keyup", keyUp);
       delete (window as unknown as { __eyedRoomsGo?: unknown }).__eyedRoomsGo;
       delete (window as unknown as { __eyedRoomsInteract?: unknown }).__eyedRoomsInteract;
       delete (window as unknown as { __eyedRoomsNight?: unknown }).__eyedRoomsNight;
+      delete (window as unknown as { __eyedRoomsCamera?: unknown }).__eyedRoomsCamera;
     };
   }, [obstacles, seats, actions, viewer.image, viewer.name]);
 
@@ -1377,10 +1503,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     }
   }
 
-  function toggle(key: "night" | "showSeats") {
+  function toggle(key: "night" | "showSeats" | "cameraClose") {
     const s = stateRef.current;
     if (key === "night") {
       (window as unknown as { __eyedRoomsNight?: () => void }).__eyedRoomsNight?.();
+      return;
+    }
+    if (key === "cameraClose") {
+      (window as unknown as { __eyedRoomsCamera?: () => void }).__eyedRoomsCamera?.();
       return;
     }
     s[key] = !s[key];
@@ -1420,8 +1550,6 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             ref={canvasRef}
             id="eyed-rooms-world"
             className="rooms-canvas"
-            width={roomMap.width}
-            height={roomMap.height}
             tabIndex={0}
             aria-label="Casa virtual Eyed Rooms V4"
           />
@@ -1449,6 +1577,15 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
                 aria-label="Pistas"
               >
                 <Sofa size={16} />
+              </button>
+              <button
+                type="button"
+                className={hud.cameraClose ? "active" : ""}
+                onClick={() => toggle("cameraClose")}
+                title={hud.cameraClose ? "Cámara mapa (C)" : "Cámara cercana (C)"}
+                aria-label={hud.cameraClose ? "Cámara mapa" : "Cámara cercana"}
+              >
+                {hud.cameraClose ? <ZoomOut size={16} /> : <ZoomIn size={16} />}
               </button>
               <button
                 type="button"
