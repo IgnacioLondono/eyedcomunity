@@ -13,6 +13,12 @@ export async function GET() {
   const webPeers = await listRoomPresence(ROOM_ID, session.user.id);
   const merged = mergeRoomPeersWithVoice(webPeers, voice, session.user.id);
 
+  const focusLive = Math.max(
+    0,
+    voice?.focusPeers?.length
+      || (voice?.inVoice ? 1 : 0),
+  );
+
   return NextResponse.json({
     roomId: ROOM_ID,
     peers: merged.peers,
@@ -20,9 +26,9 @@ export async function GET() {
     voice: {
       inVoice: Boolean(voice?.inVoice),
       self: merged.selfVoice,
-      focusChannelId: voice?.focusChannelId || null,
-      focusChannelName: merged.focusChannelName,
-      liveCount: voice?.liveCount || 0,
+      focusChannelId: voice?.focusChannelId || voice?.self?.channelId || null,
+      focusChannelName: merged.focusChannelName || voice?.self?.channelName || null,
+      liveCount: focusLive,
       channelCount: voice?.channels?.length || 0,
     },
   }, {

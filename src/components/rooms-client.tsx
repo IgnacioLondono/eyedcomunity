@@ -143,7 +143,12 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
     existing.channelName = peer.channelName;
     existing.discordMuted = peer.discordMuted;
     existing.updatedAt = peer.updatedAt;
-    existing.actionKind = (peer as LivePeer).actionKind ?? existing.actionKind ?? null;
+    // Importante: `??` no sirve aquí — `null` debe borrar el pose (sábanas al salir de la cama).
+    if ("actionKind" in peer) {
+      existing.actionKind = (peer as LivePeer).actionKind ?? null;
+    } else if (!peer.sitting && !peer.seatKey) {
+      existing.actionKind = null;
+    }
     // Solo actualiza el objetivo; rx/ry se interpolan en el frame loop.
     existing.tx = peer.x;
     existing.ty = peer.y;
@@ -317,6 +322,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       s.sitting = null;
       s.mode = null;
       say("Te has levantado.");
+      (window as unknown as { __eyedRoomsFlush?: () => void }).__eyedRoomsFlush?.();
     };
 
     const go = (x: number, y: number, cb: null | (() => void) = null) => {
@@ -880,6 +886,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
 
       const modeKindFromSeat = (seatKey: string | null, actionKind?: string | null) => {
+        const poseKinds = new Set(["sleep", "bath", "swim", "toilet", "shower"]);
+        // Poses requieren seatKey; si solo queda actionKind huérfano, no dibujar sábanas.
+        if (actionKind && poseKinds.has(actionKind) && !seatKey) return null;
         if (actionKind) return actionKind;
         if (!seatKey) return null;
         const action = actions.find((item) => item.id === seatKey);
@@ -1025,27 +1034,46 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         roomsServerMute.current = false;
       }
 
-      let next = stateRef.current.peers.filter((peer) => !peer.voiceOnly || data.peers.some((item) => item.userId === peer.userId));
-      for (const peer of data.peers) {
+      const voicePeers = data.peers || [];
+      const voiceIds = new Set(voicePeers.map((peer) => peer.userId));
+      // Quita fantasmas de otras salas / gente que ya no está en tu canal.
+      let next = stateRef.current.peers.filter((peer) => {
+        if (!peer.voiceOnly) return true;
+        return inVoice && voiceIds.has(peer.userId);
+      });
+      for (const peer of voicePeers) {
         if (!peer.voiceOnly) {
           next = upsertLivePeer(next, peer);
           continue;
         }
-        if (next.some((item) => item.userId === peer.userId)) continue;
+        if (!inVoice) continue;
         next = upsertLivePeer(next, peer);
       }
+      // Web peers que no vinieron en el merge: fuera de tu canal de voz.
+      next = next.map((peer) => {
+        if (peer.voiceOnly || voiceIds.has(peer.userId)) return peer;
+        return {
+          ...peer,
+          inVoice: false,
+          channelId: null,
+          channelName: null,
+          discordMuted: false,
+        };
+      });
       stateRef.current.peers = next;
       publishUiPeers();
 
+      const channelLabel = (data.voice?.focusChannelName || selfVoice?.channelName || "").replace(/^#/, "");
+      const liveCount = inVoice ? Math.max(1, data.voice?.liveCount || 1) : 0;
       setHud((current) => ({
         ...current,
         micOn: stateRef.current.micOn,
         speaking: stateRef.current.speaking && stateRef.current.micOn,
         inVoice,
-        channelName: data.voice?.focusChannelName || selfVoice?.channelName || null,
-        liveCount: data.voice?.liveCount || 0,
+        channelName: channelLabel || null,
+        liveCount,
         status: inVoice
-          ? `En llamada Discord · #${data.voice?.focusChannelName || selfVoice?.channelName || "voz"} · ${Math.max(1, data.voice?.liveCount || 1)} en el canal`
+          ? `En llamada Discord · #${channelLabel || "voz"} · ${liveCount} en el canal`
           : current.status.startsWith("En llamada Discord")
             ? "Saliste del canal de voz · puedes seguir moviéndote en la casa."
             : current.status,
@@ -1166,6 +1194,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
     };
 
+    (window as unknown as { __eyedRoomsFlush?: () => void }).__eyedRoomsFlush = sendMove;
+
     void connectWs();
     void syncHttp();
     void syncVoice();
@@ -1189,6 +1219,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       window.clearInterval(voiceTimer);
       window.clearTimeout(retryTimer);
       window.removeEventListener("pagehide", leave);
+      delete (window as unknown as { __eyedRoomsFlush?: unknown }).__eyedRoomsFlush;
       leave();
     };
   }, [viewer.image, viewer.name, wsUrl]);
@@ -1314,15 +1345,15 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
 
   return (
     <div className="rooms-layout" ref={layoutRef}>
-      <section className="rooms-stage panel">
-        <div className={`rooms-voice-banner ${hud.inVoice ? "" : "idle"}`}>
+      <aside className="rooms-sidebar panel">
+        <div className={`rooms-voice-card ${hud.inVoice ? "" : "idle"}`}>
           {hud.inVoice ? <PhoneCall size={16} /> : <Headphones size={16} />}
           <div className="rooms-voice-copy">
             <strong>{hud.inVoice ? `En #${hud.channelName || "voz"}` : "Sin llamada Discord"}</strong>
             <span>
               {hud.inVoice
-                ? `${hud.liveCount} en el canal · ${hud.peerCount} visibles en la casa`
-                : "Únete a voz para mutear de verdad y ver al resto"}
+                ? `${hud.liveCount} en tu canal · ${hud.peerCount} en la casa`
+                : "Entra a voz Discord para mutear y ver a tu canal"}
             </span>
           </div>
           <div className="rooms-voice-actions">
@@ -1344,109 +1375,49 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           </div>
         </div>
 
-        <div className="rooms-canvas-wrap">
-          <canvas
-            ref={canvasRef}
-            id="eyed-rooms-world"
-            className="rooms-canvas"
-            width={roomMap.width}
-            height={roomMap.height}
-            tabIndex={0}
-            aria-label="Casa virtual Eyed Rooms V4"
-          />
+        <div className="rooms-side-meta">
+          <div className="rooms-location">{hud.zoneName}</div>
+          <div className="rooms-status" aria-live="polite">{hud.status}</div>
         </div>
 
-        <div className="rooms-bar">
-          <div className="rooms-bar-meta">
-            <div className="rooms-location">{hud.zoneName}</div>
-            <div className="rooms-status" aria-live="polite">{hud.status}</div>
-          </div>
-          <div className="rooms-settings">
-            <button type="button" onClick={() => (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract?.()}>
-              E · Acción
-            </button>
-            <button type="button" onClick={() => toggle("night")}>
-              {hud.night ? <Sun size={15} /> : <Moon size={15} />}
-              {hud.night ? "Día" : "Noche"}
-            </button>
-            <button type="button" className={hud.showSeats ? "active" : ""} onClick={() => toggle("showSeats")}>
-              <Sofa size={15} />
-              Pistas
-            </button>
-            <button type="button" onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}>
-              <Maximize2 size={15} />
-              Pantalla
-            </button>
-          </div>
+        <div className="rooms-settings">
+          <button
+            type="button"
+            onClick={() => (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract?.()}
+          >
+            E · Acción
+          </button>
+          <button type="button" onClick={() => toggle("night")}>
+            {hud.night ? <Sun size={15} /> : <Moon size={15} />}
+            {hud.night ? "Día" : "Noche"}
+          </button>
+          <button type="button" className={hud.showSeats ? "active" : ""} onClick={() => toggle("showSeats")}>
+            <Sofa size={15} />
+            Pistas
+          </button>
+          <button
+            type="button"
+            onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}
+          >
+            <Maximize2 size={15} />
+            Pantalla
+          </button>
         </div>
 
-        <div className="rooms-dock">
-          <div className="rooms-dock-row rooms-dock-zones" aria-label="Explorar la casa">
-            {roomMap.zones.map((zone) => (
+        {hud.nearby.length ? (
+          <div className="rooms-nearby" aria-label="Acciones cercanas">
+            {hud.nearby.map((action) => (
               <button
+                key={action.id}
                 type="button"
-                key={zone.id}
-                className={hud.zoneName === zone.name ? "active" : ""}
-                onClick={() => goZone(zone.id)}
+                onClick={() => (window as unknown as { __eyedRoomsInteract?: (id?: string) => void }).__eyedRoomsInteract?.(action.id)}
               >
-                {zone.name}
+                {action.label}
               </button>
             ))}
           </div>
-          {hud.nearby.length ? (
-            <div className="rooms-dock-row rooms-dock-nearby" aria-label="Acciones cercanas">
-              {hud.nearby.map((action) => (
-                <button
-                  key={action.id}
-                  type="button"
-                  onClick={() => (window as unknown as { __eyedRoomsInteract?: (id?: string) => void }).__eyedRoomsInteract?.(action.id)}
-                >
-                  {action.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <div className="rooms-dock-row rooms-dock-people" aria-label="Personas en la casa">
-            <button
-              type="button"
-              className={`rooms-person-chip self ${hud.speaking ? "speaking" : ""} ${hud.micOn ? "" : "is-muted"}`}
-              onClick={() => void toggleMic()}
-              title="Tu micrófono"
-            >
-              <span className="rooms-dot">
-                {viewer.image ? <img src={viewer.image} alt="" /> : viewer.name[0]?.toUpperCase()}
-              </span>
-              <span className="rooms-person-chip-meta">
-                <strong>Tú</strong>
-                <small>{hud.inVoice ? `#${hud.channelName}` : hud.zoneName}</small>
-              </span>
-              {hud.micOn ? <Mic size={12} /> : <MicOff size={12} />}
-            </button>
-            {peersUi.map((peer) => {
-              const locallyMuted = Boolean(mutedPeers[peer.userId]);
-              return (
-                <button
-                  type="button"
-                  key={peer.userId}
-                  className={`rooms-person-chip ${peer.speaking && !locallyMuted ? "speaking" : ""} ${locallyMuted || !peer.micOn ? "is-muted" : ""}`}
-                  onClick={() => togglePeerMute(peer.userId)}
-                  title={peer.displayName}
-                >
-                  <span className="rooms-dot">
-                    {peer.avatarUrl ? <img src={peer.avatarUrl} alt="" /> : peer.displayName[0]?.toUpperCase()}
-                  </span>
-                  <span className="rooms-person-chip-meta">
-                    <strong>{peer.displayName}</strong>
-                    <small>{peer.inVoice ? `#${peer.channelName || "voz"}` : (peer.zoneId || "casa")}</small>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </section>
+        ) : null}
 
-      <aside className="rooms-sidebar panel">
         <div className="rooms-side-tabs" role="tablist">
           <button
             type="button"
@@ -1484,7 +1455,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               ))}
             </div>
             <p className="rooms-hint">
-              WASD · clic · E · N noche · F pantalla. Las zonas también están abajo del mapa.
+              WASD · clic · E · N noche · F pantalla completa.
             </p>
           </div>
         ) : (
@@ -1505,6 +1476,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
                 type="button"
                 className={`rooms-peer-mute ${hud.micOn ? "" : "active"}`}
                 onClick={() => void toggleMic()}
+                disabled={hud.muteBusy}
                 aria-label={hud.micOn ? "Silenciarte en Discord" : "Activar mic en Discord"}
               >
                 {hud.micOn ? <Mic size={14} /> : <MicOff size={14} />}
@@ -1543,6 +1515,20 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           </div>
         )}
       </aside>
+
+      <section className="rooms-stage panel">
+        <div className="rooms-canvas-wrap">
+          <canvas
+            ref={canvasRef}
+            id="eyed-rooms-world"
+            className="rooms-canvas"
+            width={roomMap.width}
+            height={roomMap.height}
+            tabIndex={0}
+            aria-label="Casa virtual Eyed Rooms V4"
+          />
+        </div>
+      </section>
     </div>
   );
 }

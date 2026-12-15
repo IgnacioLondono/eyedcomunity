@@ -14,21 +14,31 @@ export function mergeRoomPeersWithVoice(
   selfVoice: CommunityVoiceMember | null;
   focusChannelName: string | null;
 } {
-  const voiceById = new Map<string, CommunityVoiceMember>();
-  for (const peer of voice?.peers || []) voiceById.set(peer.userId, peer);
-
   const focusId = voice?.self?.channelId || voice?.focusChannelId || null;
+  // Solo el canal donde estás tú — no mezclar otras salas de voz.
   const focusPeers = (voice?.focusPeers?.length
     ? voice.focusPeers
     : (voice?.peers || []).filter((peer) => peer.channelId === focusId)
   )
-    .filter((peer) => peer.userId !== selfId)
+    .filter((peer) => focusId && peer.channelId === focusId)
     .slice()
     .sort((left, right) => left.userId.localeCompare(right.userId));
 
+  const focusById = new Map<string, CommunityVoiceMember>();
+  for (const peer of focusPeers) focusById.set(peer.userId, peer);
+
   const merged = webPeers.map((peer) => {
-    const discord = voiceById.get(peer.userId);
-    if (!discord) return { ...peer, inVoice: false, voiceOnly: false };
+    const discord = focusById.get(peer.userId);
+    if (!discord) {
+      return {
+        ...peer,
+        inVoice: false,
+        voiceOnly: false,
+        channelId: null,
+        channelName: null,
+        discordMuted: false,
+      };
+    }
     const discordMuted = discord.muted || discord.deafened;
     return {
       ...peer,
@@ -46,7 +56,7 @@ export function mergeRoomPeersWithVoice(
   const seen = new Set(merged.map((peer) => peer.userId));
   const ghostPeers: RoomPresencePeer[] = [];
   for (const discord of focusPeers) {
-    if (seen.has(discord.userId)) continue;
+    if (discord.userId === selfId || seen.has(discord.userId)) continue;
     const spot = voiceStandPosition(discord.userId);
     const discordMuted = discord.muted || discord.deafened;
     ghostPeers.push({
@@ -73,9 +83,6 @@ export function mergeRoomPeersWithVoice(
   return {
     peers: [...merged, ...ghostPeers],
     selfVoice: voice?.self || null,
-    focusChannelName: voice?.self?.channelName
-      || focusPeers[0]?.channelName
-      || voice?.channels?.[0]?.name
-      || null,
+    focusChannelName: voice?.self?.channelName || null,
   };
 }
