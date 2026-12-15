@@ -455,6 +455,24 @@ export function getCommunityVoice(viewerId: string) {
   );
 }
 
+export function createCommunityRoomsTicket(userId: string, roomId = "garden-house") {
+  return eyedBotRequest(
+    "/api/community/rooms/ticket",
+    {
+      userId,
+      method: "POST",
+      body: { roomId },
+      schema: z.object({
+        ticket: z.string().min(20),
+        expiresAt: iso,
+        path: z.string().min(1),
+        requestId: z.string().optional(),
+      }),
+      timeoutMs: 8_000,
+    },
+  );
+}
+
 export function getCommunityMembers(viewerId: string) {
   return eyedBotRequest(
     "/api/community/members",

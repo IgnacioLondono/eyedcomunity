@@ -3,7 +3,8 @@ import type { RoomMap, RoomSeat, RoomZone } from "./types";
 
 export const ROOM_ID = "garden-house";
 export const ROOM_ASSETS = {
-  house: "/rooms/assets/house.png",
+  house: "/rooms/assets/house.webp",
+  houseFallback: "/rooms/assets/house.png",
   standing: "/rooms/assets/avatar-standing.png",
   sitting: "/rooms/assets/avatar-sitting.png",
 } as const;

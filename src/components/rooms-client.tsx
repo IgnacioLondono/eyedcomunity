@@ -41,20 +41,66 @@ type Props = {
     image: string | null;
   };
   discordVoiceUrl: string | null;
+  wsUrl: string | null;
 };
 
 type LocalSeat = RoomSeat & { key: string; objectId: string };
+type LivePeer = RoomPresencePeer & { rx: number; ry: number; tx: number; ty: number };
 
-const SYNC_MS = 900;
+const POS_SYNC_MS = 160;
+const HTTP_BACKUP_MS = 2500;
+const VOICE_SYNC_MS = 2800;
+const PEER_LERP = 16;
 
-function loadImage(src: string) {
+function loadImage(src: string, fallback?: string) {
   const image = new Image();
   image.decoding = "async";
+  if (fallback) {
+    image.onerror = () => {
+      image.onerror = null;
+      image.src = fallback;
+    };
+  }
   image.src = src;
   return image;
 }
 
-export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
+function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
+  const existing = list.find((item) => item.userId === peer.userId);
+  if (existing) {
+    existing.displayName = peer.displayName;
+    existing.avatarUrl = peer.avatarUrl;
+    existing.facing = peer.facing;
+    existing.sitting = peer.sitting;
+    existing.seatKey = peer.seatKey;
+    existing.speaking = peer.speaking;
+    existing.micOn = peer.micOn;
+    existing.zoneId = peer.zoneId;
+    existing.inVoice = peer.inVoice;
+    existing.voiceOnly = peer.voiceOnly;
+    existing.channelId = peer.channelId;
+    existing.channelName = peer.channelName;
+    existing.discordMuted = peer.discordMuted;
+    existing.updatedAt = peer.updatedAt;
+    existing.tx = peer.x;
+    existing.ty = peer.y;
+    existing.x = peer.x;
+    existing.y = peer.y;
+    return list;
+  }
+  return [
+    ...list,
+    {
+      ...peer,
+      rx: peer.x,
+      ry: peer.y,
+      tx: peer.x,
+      ty: peer.y,
+    },
+  ];
+}
+
+export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stateRef = useRef({
     x: roomMap.spawn.x,
@@ -68,7 +114,8 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
     showSeats: true,
     micOn: true,
     speaking: false,
-    peers: [] as RoomPresencePeer[],
+    peers: [] as LivePeer[],
+    wsReady: false,
     status: "Haz clic en el mapa para caminar.",
     zoneName: "Recibidor",
   });
@@ -100,7 +147,7 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const house = loadImage(ROOM_ASSETS.house);
+    const house = loadImage(ROOM_ASSETS.house, ROOM_ASSETS.houseFallback);
     const standing = loadImage(ROOM_ASSETS.standing);
     const sittingImg = loadImage(ROOM_ASSETS.sitting);
     const avatarCache = new Map<string, HTMLImageElement>();
@@ -443,10 +490,19 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
       }
 
       const muted = (window as unknown as { __eyedRoomsMuted?: Record<string, boolean> }).__eyedRoomsMuted || {};
+      for (const peer of s.peers) {
+        const alpha = Math.min(1, PEER_LERP * dt);
+        peer.rx += (peer.tx - peer.rx) * alpha;
+        peer.ry += (peer.ty - peer.ry) * alpha;
+        if (Math.hypot(peer.tx - peer.rx, peer.ty - peer.ry) < 0.4) {
+          peer.rx = peer.tx;
+          peer.ry = peer.ty;
+        }
+      }
       const actors = [
         ...s.peers.map((peer) => ({
-          x: peer.x,
-          y: peer.y,
+          x: peer.rx,
+          y: peer.ry,
           facing: peer.facing,
           sitting: peer.sitting,
           speaking: peer.speaking && !muted[peer.userId],
@@ -495,18 +551,21 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
 
   useEffect(() => {
     let cancelled = false;
-    let syncTimer = 0;
-    let inFlight = false;
-    let lastPeers: RoomPresencePeer[] = [];
-    let lastVoiceOkAt = 0;
+    let moveTimer = 0;
+    let httpTimer = 0;
+    let voiceTimer = 0;
+    let retryTimer = 0;
+    let socket: WebSocket | null = null;
+    let httpInFlight = false;
+    let voiceInFlight = false;
 
-    const payload = () => {
+    const movePayload = () => {
       const s = stateRef.current;
       const zone = zoneAt(s.x, s.y);
       return {
         roomId: ROOM_ID,
-        x: s.x,
-        y: s.y,
+        x: Math.round(s.x * 10) / 10,
+        y: Math.round(s.y * 10) / 10,
         facing: s.facing,
         sitting: Boolean(s.sitting),
         seatKey: s.sitting?.key || null,
@@ -518,19 +577,13 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
       };
     };
 
-    const applyPresence = (data: PresenceResponse) => {
-      // Si un poll viene vacío por lag, conserva la última lista unos segundos.
-      const peers = data.peers.length > 0 || Date.now() - lastVoiceOkAt > 8_000
-        ? data.peers
-        : lastPeers;
-      if (data.peers.length > 0) {
-        lastPeers = data.peers;
-        lastVoiceOkAt = Date.now();
-      }
-
-      stateRef.current.peers = peers;
+    const publishUiPeers = () => {
+      const peers = stateRef.current.peers;
       setPeersUi(peers);
+      setHud((current) => ({ ...current, peerCount: peers.length + 1 }));
+    };
 
+    const applyVoice = (data: PresenceResponse) => {
       const selfVoice = data.voice?.self || null;
       const inVoice = Boolean(data.voice?.inVoice && selfVoice);
       if (selfVoice) {
@@ -544,9 +597,22 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
         discordMuteLock.current = false;
       }
 
+      // Integra fantasmas de Discord sin pisar peers web/WS.
+      let next = stateRef.current.peers.filter((peer) => !peer.voiceOnly || data.peers.some((item) => item.userId === peer.userId));
+      for (const peer of data.peers) {
+        if (!peer.voiceOnly) {
+          // Actualiza mute/voz de quien ya está en la casa.
+          next = upsertLivePeer(next, peer);
+          continue;
+        }
+        if (next.some((item) => item.userId === peer.userId)) continue;
+        next = upsertLivePeer(next, peer);
+      }
+      stateRef.current.peers = next;
+      publishUiPeers();
+
       setHud((current) => ({
         ...current,
-        peerCount: peers.length + 1,
         micOn: stateRef.current.micOn,
         speaking: stateRef.current.speaking && stateRef.current.micOn,
         inVoice,
@@ -560,28 +626,126 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
       }));
     };
 
-    const sync = async () => {
-      if (inFlight || cancelled) return;
-      inFlight = true;
+    const syncHttp = async () => {
+      if (httpInFlight || cancelled) return;
+      httpInFlight = true;
       try {
         const response = await fetch("/api/rooms/presence", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload()),
+          body: JSON.stringify(movePayload()),
         });
         if (!response.ok || cancelled) return;
-        applyPresence(await response.json() as PresenceResponse);
+        const data = await response.json() as PresenceResponse;
+        if (stateRef.current.wsReady) {
+          // Con WS, HTTP solo persiste; no pisa posiciones fluidas.
+          return;
+        }
+        let next: LivePeer[] = [];
+        for (const peer of data.peers) next = upsertLivePeer(next, peer);
+        stateRef.current.peers = next;
+        publishUiPeers();
       } catch {
-        /* ignore transient sync errors */
+        /* ignore */
       } finally {
-        inFlight = false;
+        httpInFlight = false;
       }
     };
 
-    void sync();
-    syncTimer = window.setInterval(() => void sync(), SYNC_MS);
+    const syncVoice = async () => {
+      if (voiceInFlight || cancelled) return;
+      voiceInFlight = true;
+      try {
+        const response = await fetch("/api/rooms/voice", { cache: "no-store" });
+        if (!response.ok || cancelled) return;
+        applyVoice(await response.json() as PresenceResponse);
+      } catch {
+        /* ignore */
+      } finally {
+        voiceInFlight = false;
+      }
+    };
+
+    const sendMove = () => {
+      if (cancelled) return;
+      const payload = { type: "rooms.move", ...movePayload() };
+      if (socket && socket.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify(payload));
+        return;
+      }
+      // Sin WS: el backup HTTP se encarga.
+    };
+
+    const connectWs = async () => {
+      if (!wsUrl || cancelled) return;
+      try {
+        const response = await fetch("/api/rooms/ticket", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ roomId: ROOM_ID }),
+        });
+        const ticket = await response.json() as { ticket?: string; path?: string; error?: string };
+        if (!response.ok || !ticket.ticket || !ticket.path) throw new Error(ticket.error || "ticket");
+        const target = new URL(ticket.path, wsUrl);
+        target.searchParams.set("ticket", ticket.ticket);
+        socket = new WebSocket(target);
+        socket.onopen = () => {
+          stateRef.current.wsReady = true;
+          sendMove();
+        };
+        socket.onmessage = (event) => {
+          let message: {
+            type?: string;
+            peers?: RoomPresencePeer[];
+            peer?: RoomPresencePeer;
+            userId?: string;
+          };
+          try {
+            message = JSON.parse(String(event.data));
+          } catch {
+            return;
+          }
+          if (message.type === "rooms.snapshot" && Array.isArray(message.peers)) {
+            let next: LivePeer[] = [];
+            for (const peer of message.peers) next = upsertLivePeer(next, peer);
+            // Conserva fantasmas Discord.
+            for (const peer of stateRef.current.peers) {
+              if (peer.voiceOnly && !next.some((item) => item.userId === peer.userId)) {
+                next = upsertLivePeer(next, peer);
+              }
+            }
+            stateRef.current.peers = next;
+            publishUiPeers();
+          }
+          if (message.type === "rooms.peer" && message.peer) {
+            stateRef.current.peers = upsertLivePeer(stateRef.current.peers, message.peer);
+            publishUiPeers();
+          }
+          if (message.type === "rooms.leave" && message.userId) {
+            stateRef.current.peers = stateRef.current.peers.filter((peer) => peer.userId !== message.userId || peer.voiceOnly);
+            publishUiPeers();
+          }
+        };
+        socket.onclose = () => {
+          stateRef.current.wsReady = false;
+          if (!cancelled) retryTimer = window.setTimeout(() => void connectWs(), 2000);
+        };
+        socket.onerror = () => socket?.close();
+      } catch {
+        stateRef.current.wsReady = false;
+        if (!cancelled) retryTimer = window.setTimeout(() => void connectWs(), 4000);
+      }
+    };
+
+    void syncHttp();
+    void syncVoice();
+    void connectWs();
+    moveTimer = window.setInterval(sendMove, POS_SYNC_MS);
+    httpTimer = window.setInterval(() => void syncHttp(), HTTP_BACKUP_MS);
+    voiceTimer = window.setInterval(() => void syncVoice(), VOICE_SYNC_MS);
 
     const leave = () => {
+      try { socket?.close(); } catch { /* ignore */ }
       void fetch(`/api/rooms/presence?roomId=${encodeURIComponent(ROOM_ID)}`, {
         method: "DELETE",
         keepalive: true,
@@ -591,11 +755,14 @@ export function RoomsClient({ viewer, discordVoiceUrl }: Props) {
 
     return () => {
       cancelled = true;
-      window.clearInterval(syncTimer);
+      window.clearInterval(moveTimer);
+      window.clearInterval(httpTimer);
+      window.clearInterval(voiceTimer);
+      window.clearTimeout(retryTimer);
       window.removeEventListener("pagehide", leave);
       leave();
     };
-  }, [viewer.image, viewer.name]);
+  }, [viewer.image, viewer.name, wsUrl]);
 
   function toggle(key: "night" | "showSeats" | "micOn") {
     const s = stateRef.current;

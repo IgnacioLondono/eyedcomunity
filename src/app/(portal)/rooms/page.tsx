@@ -1,8 +1,21 @@
+import dynamic from "next/dynamic";
 import { redirect } from "next/navigation";
 import { House } from "lucide-react";
 import { auth } from "@/auth";
 import { PageHeader } from "@/components/page-header";
-import { RoomsClient } from "@/components/rooms-client";
+
+const RoomsClient = dynamic(
+  () => import("@/components/rooms-client").then((mod) => mod.RoomsClient),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="rooms-loading panel">
+        <strong>Cargando Eyed Rooms…</strong>
+        <span>Preparando el mapa y la sincronización en vivo.</span>
+      </div>
+    ),
+  },
+);
 
 export default async function RoomsPage() {
   const session = await auth();
@@ -11,6 +24,7 @@ export default async function RoomsPage() {
   const discordVoiceUrl = process.env.DISCORD_VOICE_INVITE_URL?.trim()
     || process.env.NEXT_PUBLIC_DISCORD_VOICE_INVITE_URL?.trim()
     || null;
+  const wsUrl = process.env.EYEDBOT_WS_URL?.trim() || null;
 
   return (
     <>
@@ -32,6 +46,7 @@ export default async function RoomsPage() {
           image: session.user.image || null,
         }}
         discordVoiceUrl={discordVoiceUrl}
+        wsUrl={wsUrl}
       />
     </>
   );
