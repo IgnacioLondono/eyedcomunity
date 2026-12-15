@@ -65,7 +65,13 @@ type Props = {
 };
 
 type LocalSeat = RoomSeat & { key: string; objectId: string };
-type LivePeer = RoomPresencePeer & { rx: number; ry: number; tx: number; ty: number };
+type LivePeer = RoomPresencePeer & {
+  rx: number;
+  ry: number;
+  tx: number;
+  ty: number;
+  actionKind?: string | null;
+};
 type ActionMode = {
   id: string;
   kind: string;
@@ -137,6 +143,7 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
     existing.channelName = peer.channelName;
     existing.discordMuted = peer.discordMuted;
     existing.updatedAt = peer.updatedAt;
+    existing.actionKind = (peer as LivePeer).actionKind ?? existing.actionKind ?? null;
     // Solo actualiza el objetivo; rx/ry se interpolan en el frame loop.
     existing.tx = peer.x;
     existing.ty = peer.y;
@@ -364,24 +371,40 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         return;
       }
       go(action.ax, action.ay, () => {
-        stateRef.current.x = action.x;
-        stateRef.current.y = action.y;
-        stateRef.current.sitting = null;
+        const modeType = interactionMode(action.kind);
         const slotFacing = roomMap.objects
           .flatMap((object) => object.interaction?.slots || [])
           .find((slot) => slot.id === action.id)?.facing
           || "S";
-        stateRef.current.facingCardinal = slotFacing;
-        stateRef.current.facing = facingToMirror(slotFacing);
-        const modeType = interactionMode(action.kind);
+        // Solo poses (dormir/baño/etc.) se colocan EN el mueble.
+        // Acciones temporizadas (regar, cocinar…) se quedan junto al objeto.
+        if (modeType === "pose") {
+          stateRef.current.x = action.x;
+          stateRef.current.y = action.y;
+          stateRef.current.facingCardinal = slotFacing;
+          stateRef.current.facing = facingToMirror(slotFacing);
+        } else {
+          // Orientarse hacia el objeto sin subirse encima.
+          const dx = action.x - stateRef.current.x;
+          const dy = action.y - stateRef.current.y;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            stateRef.current.facingCardinal = dx > 0 ? "E" : "W";
+            stateRef.current.facing = dx > 0 ? 1 : -1;
+          } else if (dy) {
+            stateRef.current.facingCardinal = dy > 0 ? "S" : "N";
+          }
+        }
+        stateRef.current.sitting = null;
         stateRef.current.mode = {
           id: action.id,
           kind: action.kind,
           label: action.label,
           until: modeType === "timed" ? performance.now() + TIMED_MS : null,
-          facing: slotFacing,
+          facing: stateRef.current.facingCardinal,
         };
-        say(`${action.label} · E para terminar.`);
+        say(modeType === "timed"
+          ? `${action.label}…`
+          : `${action.label} · E para terminar.`);
       });
     };
 
@@ -391,6 +414,15 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         go(action.ax, action.ay, () => {
           const on = !stateRef.current.toggles[action.id];
           stateRef.current.toggles[action.id] = on;
+          // Orientarse hacia el objeto, sin montarse encima.
+          const dx = action.x - stateRef.current.x;
+          const dy = action.y - stateRef.current.y;
+          if (Math.abs(dx) > Math.abs(dy)) {
+            stateRef.current.facingCardinal = dx > 0 ? "E" : "W";
+            stateRef.current.facing = dx > 0 ? 1 : -1;
+          } else if (dy) {
+            stateRef.current.facingCardinal = dy > 0 ? "S" : "N";
+          }
           say(on ? `${action.label} · activado` : `${action.label} · apagado`);
         });
         return;
@@ -616,7 +648,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         return;
       }
 
-      const seated = peer.sitting || ["bath", "swim", "toilet", "shower"].includes(peer.modeKind || "");
+      const seated = peer.sitting || ["bath", "swim", "toilet", "shower", "sleep"].includes(peer.modeKind || "");
       drawDirectionalAvatar(ctx, {
         x: peer.x,
         y: peer.y,
@@ -629,36 +661,43 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         time,
       });
 
-      // Avatar Discord encima de la cabeza (cuando no es pose especial).
-      const headY = -24;
+      // Foto Discord centrada en la cabeza (mismo centro que el anillo).
+      const headCx = peer.x;
+      const headCy = peer.y - 24;
+      const headR = 12;
       const avatar = getAvatar(peer.image);
-      if (avatar?.complete && avatar.naturalWidth && !peer.pose) {
+      if (avatar?.complete && avatar.naturalWidth && peer.pose !== "recline") {
         ctx.save();
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y + headY - 22, 10, 0, Math.PI * 2);
+        ctx.arc(headCx, headCy, headR, 0, Math.PI * 2);
         ctx.closePath();
         ctx.clip();
-        ctx.drawImage(avatar, peer.x - 10, peer.y + headY - 32, 20, 20);
+        ctx.drawImage(avatar, headCx - headR, headCy - headR, headR * 2, headR * 2);
         ctx.restore();
+        ctx.beginPath();
+        ctx.arc(headCx, headCy, headR, 0, Math.PI * 2);
+        ctx.strokeStyle = "rgba(255,255,255,.55)";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
       }
 
       drawModeFx(ctx, peer.x, peer.y, peer.modeKind, time);
 
       const label = peer.self ? `${peer.name} · tú` : peer.name;
-      ctx.font = "bold 13px system-ui";
-      const width = ctx.measureText(label).width + 14;
+      ctx.font = "bold 12px system-ui";
+      const width = ctx.measureText(label).width + 12;
       ctx.fillStyle = "#231c32e8";
       ctx.beginPath();
-      ctx.roundRect(peer.x - width / 2, peer.y - 63, width, 19, 6);
+      ctx.roundRect(peer.x - width / 2, headCy - headR - 22, width, 17, 6);
       ctx.fill();
       ctx.fillStyle = "#fff";
       ctx.textAlign = "center";
-      ctx.fillText(label, peer.x, peer.y - 49);
+      ctx.fillText(label, peer.x, headCy - headR - 10);
 
       if (peer.speaking && peer.micOn) {
-        const pulse = 19 + Math.sin(time / 120) * 2.5;
+        const pulse = headR + 5 + Math.sin(time / 120) * 2.2;
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y - 21, pulse, 0, Math.PI * 2);
+        ctx.arc(headCx, headCy, pulse, 0, Math.PI * 2);
         ctx.strokeStyle = "rgba(126, 215, 165, 0.95)";
         ctx.lineWidth = 3;
         ctx.shadowColor = "rgba(126, 215, 165, 0.8)";
@@ -667,13 +706,13 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.shadowBlur = 0;
       } else if (peer.micOn) {
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y - 21, 19, 0, Math.PI * 2);
+        ctx.arc(headCx, headCy, headR + 5, 0, Math.PI * 2);
         ctx.strokeStyle = "#b49af3";
         ctx.lineWidth = 2;
         ctx.stroke();
       } else {
         ctx.beginPath();
-        ctx.arc(peer.x, peer.y - 21, 19, 0, Math.PI * 2);
+        ctx.arc(headCx, headCy, headR + 5, 0, Math.PI * 2);
         ctx.strokeStyle = "rgba(255, 108, 158, 0.45)";
         ctx.lineWidth = 2;
         ctx.stroke();
@@ -735,8 +774,12 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.fillRect(0, 0, roomMap.width, roomMap.height);
       }
 
-      // Efectos del pack: TV/PC/nevera/fuente + humo/agua de acciones activas.
-      drawObjectEffects(ctx, actions, s.toggles, s.mode?.id || null, time);
+      // Efectos del pack: TV/PC/nevera/fuente + acciones activas (tuyas y de peers).
+      const activeModeIds = [
+        s.mode?.id || null,
+        ...s.peers.map((peer) => peer.seatKey),
+      ].filter((id): id is string => Boolean(id));
+      drawObjectEffects(ctx, actions, s.toggles, activeModeIds, time);
 
       if (s.night) {
         if (lightDirty && lightCtx) {
@@ -780,22 +823,27 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         }
       }
 
-      const modeKindFromSeat = (seatKey: string | null) => {
+      const modeKindFromSeat = (seatKey: string | null, actionKind?: string | null) => {
+        if (actionKind) return actionKind;
         if (!seatKey) return null;
         const action = actions.find((item) => item.id === seatKey);
         return action?.kind || null;
       };
+      const isPoseKind = (kind: string | null | undefined) => (
+        Boolean(kind && interactionMode(kind) === "pose")
+      );
 
       const actors = [
         ...s.peers.map((peer) => {
           const seat = seats.find((item) => item.key === peer.seatKey);
-          const modeKind = modeKindFromSeat(peer.seatKey);
+          const modeKind = modeKindFromSeat(peer.seatKey, peer.actionKind);
+          const poseLike = peer.sitting || isPoseKind(modeKind);
           return {
             x: peer.rx,
             y: peer.ry,
-            sortY: depthSortY(peer.rx, peer.ry, peer.sitting, peer.seatKey, modeKind),
+            sortY: depthSortY(peer.rx, peer.ry, poseLike, peer.seatKey, modeKind),
             facing: peer.facing,
-            sitting: peer.sitting,
+            sitting: poseLike && modeKind !== "swim",
             speaking: peer.speaking && !muted[peer.userId],
             micOn: peer.micOn && !muted[peer.userId],
             name: peer.displayName,
@@ -804,7 +852,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             modeKind,
             pose: seat?.pose || (modeKind === "sleep" ? "sleep" : null),
             seatFacing: seat?.facing || null,
-            walking: !peer.sitting && Math.hypot(peer.tx - peer.rx, peer.ty - peer.ry) > 1.2,
+            walking: !poseLike && Math.hypot(peer.tx - peer.rx, peer.ty - peer.ry) > 1.2,
           };
         }),
         {
@@ -813,12 +861,12 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           sortY: depthSortY(
             s.x,
             s.y,
-            Boolean(s.sitting) || Boolean(s.mode && s.mode.kind !== "swim"),
+            Boolean(s.sitting) || isPoseKind(s.mode?.kind),
             s.sitting?.key || s.mode?.id || null,
             s.mode?.kind || null,
           ),
           facing: s.facing,
-          sitting: Boolean(s.sitting) || Boolean(s.mode && s.mode.kind !== "swim"),
+          sitting: Boolean(s.sitting) || (isPoseKind(s.mode?.kind) && s.mode?.kind !== "swim"),
           speaking: s.speaking,
           micOn: s.micOn,
           name: viewer.name,
@@ -875,19 +923,22 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     const movePayload = () => {
       const s = stateRef.current;
       const zone = zoneAt(s.x, s.y);
+      const poseLike = Boolean(s.sitting) || (s.mode ? interactionMode(s.mode.kind) === "pose" : false);
       const seatKey = s.sitting?.key || s.mode?.id || null;
       return {
         roomId: ROOM_ID,
         x: Math.round(s.x * 10) / 10,
         y: Math.round(s.y * 10) / 10,
         facing: s.facing,
-        sitting: Boolean(s.sitting || (s.mode && s.mode.kind !== "swim")),
+        sitting: poseLike && s.mode?.kind !== "swim",
         seatKey,
+        actionKind: s.mode?.kind || null,
         speaking: s.speaking && s.micOn,
         micOn: s.micOn,
         zoneId: zone?.id || null,
         displayName: viewer.name,
         avatarUrl: viewer.image,
+        toggles: s.toggles,
       };
     };
 
@@ -1013,13 +1064,19 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           try {
             const message = JSON.parse(String(event.data)) as {
               type?: string;
-              peers?: RoomPresencePeer[];
-              peer?: RoomPresencePeer;
+              peers?: Array<RoomPresencePeer & { actionKind?: string | null }>;
+              peer?: RoomPresencePeer & { actionKind?: string | null };
+              toggles?: Record<string, boolean>;
               userId?: string;
             };
+            if (message.toggles && typeof message.toggles === "object") {
+              stateRef.current.toggles = { ...stateRef.current.toggles, ...message.toggles };
+            }
             if ((message.type === "rooms.snapshot" || message.type === "peers") && Array.isArray(message.peers)) {
               let next: LivePeer[] = [];
-              for (const peer of message.peers) next = upsertLivePeer(next, peer);
+              for (const peer of message.peers) {
+                next = upsertLivePeer(next, { ...peer, actionKind: peer.actionKind ?? null });
+              }
               for (const peer of stateRef.current.peers) {
                 if (peer.voiceOnly && !next.some((item) => item.userId === peer.userId)) {
                   next = upsertLivePeer(next, peer);
@@ -1028,8 +1085,13 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               stateRef.current.peers = next;
               publishUiPeers();
             } else if ((message.type === "rooms.peer" || message.type === "move") && message.peer) {
-              stateRef.current.peers = upsertLivePeer(stateRef.current.peers, message.peer);
+              stateRef.current.peers = upsertLivePeer(stateRef.current.peers, {
+                ...message.peer,
+                actionKind: message.peer.actionKind ?? null,
+              });
               publishUiPeers();
+            } else if (message.type === "rooms.toggles" && message.toggles) {
+              stateRef.current.toggles = { ...stateRef.current.toggles, ...message.toggles };
             } else if ((message.type === "rooms.leave" || message.type === "leave") && message.userId) {
               stateRef.current.peers = stateRef.current.peers.filter((peer) => peer.userId !== message.userId);
               publishUiPeers();
@@ -1295,8 +1357,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               onClick={() => void toggleMic()}
               title="Tu micrófono"
             >
-              <span className="rooms-dot" style={{ backgroundImage: viewer.image ? `url(${viewer.image})` : undefined }}>
-                {!viewer.image ? viewer.name[0]?.toUpperCase() : null}
+              <span className="rooms-dot">
+                {viewer.image ? <img src={viewer.image} alt="" /> : viewer.name[0]?.toUpperCase()}
               </span>
               <span className="rooms-person-chip-meta">
                 <strong>Tú</strong>
@@ -1314,8 +1376,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
                   onClick={() => togglePeerMute(peer.userId)}
                   title={peer.displayName}
                 >
-                  <span className="rooms-dot" style={{ backgroundImage: peer.avatarUrl ? `url(${peer.avatarUrl})` : undefined }}>
-                    {!peer.avatarUrl ? peer.displayName[0]?.toUpperCase() : null}
+                  <span className="rooms-dot">
+                    {peer.avatarUrl ? <img src={peer.avatarUrl} alt="" /> : peer.displayName[0]?.toUpperCase()}
                   </span>
                   <span className="rooms-person-chip-meta">
                     <strong>{peer.displayName}</strong>
@@ -1372,8 +1434,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ) : (
           <div className="rooms-side-pane rooms-people">
             <div className={`rooms-person ${hud.speaking ? "speaking" : ""} ${hud.micOn ? "" : "is-muted"}`}>
-              <div className="rooms-dot" style={{ backgroundImage: viewer.image ? `url(${viewer.image})` : undefined }}>
-                {!viewer.image ? viewer.name[0]?.toUpperCase() : null}
+              <div className="rooms-dot">
+                {viewer.image ? <img src={viewer.image} alt="" /> : viewer.name[0]?.toUpperCase()}
               </div>
               <div className="rooms-person-meta">
                 <strong>{viewer.name}</strong>
@@ -1400,8 +1462,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
                   className={`rooms-person ${showSpeaking ? "speaking" : ""} ${locallyMuted || !peer.micOn ? "is-muted" : ""}`}
                   key={peer.userId}
                 >
-                  <div className="rooms-dot" style={{ backgroundImage: peer.avatarUrl ? `url(${peer.avatarUrl})` : undefined }}>
-                    {!peer.avatarUrl ? peer.displayName[0]?.toUpperCase() : null}
+                  <div className="rooms-dot">
+                    {peer.avatarUrl ? <img src={peer.avatarUrl} alt="" /> : peer.displayName[0]?.toUpperCase()}
                   </div>
                   <div className="rooms-person-meta">
                     <strong>{peer.displayName}</strong>

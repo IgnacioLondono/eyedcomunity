@@ -150,9 +150,10 @@ export function drawObjectEffects(
   ctx: DrawCtx,
   actions: FxAction[],
   toggles: Record<string, boolean>,
-  activeModeId: string | null,
+  activeModeIds: string[],
   time: number,
 ) {
+  const active = new Set(activeModeIds.filter(Boolean));
   for (const action of actions) {
     const object = action.object;
     const kind = action.kind;
@@ -203,7 +204,7 @@ export function drawObjectEffects(
       }
     }
 
-    if (activeModeId === action.id && ["cook", "grill", "water", "wash"].includes(kind)) {
+    if (active.has(action.id) && ["cook", "grill", "water", "wash"].includes(kind)) {
       for (let i = 0; i < 5; i += 1) {
         const f = (time * 0.001 + i / 5) % 1;
         const x = action.x + Math.sin(i) * 12;

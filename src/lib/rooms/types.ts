@@ -101,6 +101,8 @@ export type RoomPresencePeer = {
   channelName?: string | null;
   discordMuted?: boolean;
   modeKind?: string | null;
+  /** Acción activa (water/cook/tv/…) visible para el resto. */
+  actionKind?: string | null;
 };
 
 export type CommunityVoiceMember = {
