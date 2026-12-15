@@ -1428,6 +1428,65 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         </div>
 
         <div className="rooms-hud" aria-label="Controles de Eyed Rooms">
+          <aside className="rooms-hud-rail" aria-label="Módulos de Rooms">
+            <div className="rooms-hud-actions">
+              <button
+                type="button"
+                onClick={() => (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract?.()}
+                title="Interactuar"
+                aria-label="Interactuar"
+              >
+                <Hand size={16} />
+              </button>
+              <button type="button" onClick={() => toggle("night")} title={hud.night ? "Día" : "Noche"} aria-label={hud.night ? "Día" : "Noche"}>
+                {hud.night ? <Sun size={16} /> : <Moon size={16} />}
+              </button>
+              <button
+                type="button"
+                className={hud.showSeats ? "active" : ""}
+                onClick={() => toggle("showSeats")}
+                title="Pistas"
+                aria-label="Pistas"
+              >
+                <Sofa size={16} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}
+                title="Pantalla completa"
+                aria-label="Pantalla completa"
+              >
+                <Maximize2 size={16} />
+              </button>
+            </div>
+
+            <div className="rooms-hud-dock">
+              <button
+                type="button"
+                className={openMenu === "zones" ? "active" : ""}
+                onClick={() => setOpenMenu((current) => (current === "zones" ? null : "zones"))}
+                title="Zonas"
+                aria-label="Zonas"
+              >
+                <MapIcon size={16} />
+                <span>Zonas</span>
+                {openMenu === "zones" ? <ChevronUp size={14} className="rooms-hud-dock-chevron" /> : null}
+              </button>
+              <button
+                type="button"
+                className={openMenu === "people" ? "active" : ""}
+                onClick={() => setOpenMenu((current) => (current === "people" ? null : "people"))}
+                title={`Personas · ${hud.peerCount}`}
+                aria-label={`Personas · ${hud.peerCount}`}
+              >
+                <Users size={16} />
+                <span>Personas</span>
+                <em className="rooms-hud-dock-count">{hud.peerCount}</em>
+                {openMenu === "people" ? <ChevronUp size={14} className="rooms-hud-dock-chevron" /> : null}
+              </button>
+            </div>
+          </aside>
+
           <div className="rooms-hud-top">
             <div className={`rooms-hud-pill ${hud.inVoice ? "" : "idle"}`}>
               {hud.inVoice ? <PhoneCall size={14} /> : <Headphones size={14} />}
@@ -1455,35 +1514,6 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             <div className="rooms-hud-pill rooms-hud-zone">
               <strong>{hud.zoneName}</strong>
             </div>
-
-            <div className="rooms-hud-pill rooms-hud-actions">
-              <button
-                type="button"
-                onClick={() => (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract?.()}
-                title="Interactuar"
-                aria-label="Interactuar"
-              >
-                <Hand size={14} />
-              </button>
-              <button type="button" onClick={() => toggle("night")} title={hud.night ? "Día" : "Noche"}>
-                {hud.night ? <Sun size={14} /> : <Moon size={14} />}
-              </button>
-              <button
-                type="button"
-                className={hud.showSeats ? "active" : ""}
-                onClick={() => toggle("showSeats")}
-                title="Pistas"
-              >
-                <Sofa size={14} />
-              </button>
-              <button
-                type="button"
-                onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}
-                title="Pantalla completa"
-              >
-                <Maximize2 size={14} />
-              </button>
-            </div>
           </div>
 
           {hud.nearby.length ? (
@@ -1505,27 +1535,6 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               })}
             </div>
           ) : null}
-
-          <div className="rooms-hud-dock">
-            <button
-              type="button"
-              className={openMenu === "zones" ? "active" : ""}
-              onClick={() => setOpenMenu((current) => (current === "zones" ? null : "zones"))}
-            >
-              <MapIcon size={15} />
-              Zonas
-              {openMenu === "zones" ? <ChevronUp size={14} /> : null}
-            </button>
-            <button
-              type="button"
-              className={openMenu === "people" ? "active" : ""}
-              onClick={() => setOpenMenu((current) => (current === "people" ? null : "people"))}
-            >
-              <Users size={15} />
-              Personas · {hud.peerCount}
-              {openMenu === "people" ? <ChevronUp size={14} /> : null}
-            </button>
-          </div>
 
           {openMenu ? (
             <div className="rooms-hud-sheet" role="dialog" aria-label={openMenu === "zones" ? "Zonas" : "Personas"}>
