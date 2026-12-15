@@ -11,6 +11,10 @@ import {
   Sun,
   ExternalLink,
   Maximize2,
+  Map as MapIcon,
+  Users,
+  X,
+  ChevronUp,
 } from "lucide-react";
 import {
   ROOM_ASSETS,
@@ -176,7 +180,7 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
 export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
-  const [sidebarTab, setSidebarTab] = useState<"zones" | "people">("zones");
+  const [openMenu, setOpenMenu] = useState<null | "zones" | "people">(null);
   const stateRef = useRef({
     x: roomMap.spawn.x,
     y: roomMap.spawn.y,
@@ -188,7 +192,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     onArrive: null as null | (() => void),
     keys: {} as Record<string, boolean>,
     night: false,
-    showSeats: true,
+    showSeats: false,
     micOn: true,
     speaking: false,
     peers: [] as LivePeer[],
@@ -202,9 +206,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   });
   const [hud, setHud] = useState({
     zoneName: "Recibidor",
-    status: "Haz clic en el mapa para caminar · E interactúa · N noche · F pantalla completa.",
+    status: "Clic para caminar · E interactúa · menú abajo a la izquierda.",
     night: false,
-    showSeats: true,
+    showSeats: false,
     micOn: true,
     speaking: false,
     peerCount: 1,
@@ -1034,10 +1038,13 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         roomsServerMute.current = false;
       }
 
-      // Solo enriquecer mute/canal de quienes ya están en el mapa (sin fantasmas Discord).
-      const voicePeers = (data.peers || []).filter((peer) => !peer.voiceOnly);
-      const voiceById = new Map(voicePeers.map((peer) => [peer.userId, peer]));
-      const next = stateRef.current.peers
+      const focusId = selfVoice?.channelId || data.voice?.focusChannelId || null;
+      const incoming = data.peers || [];
+      const voiceById = new Map(
+        incoming.filter((peer) => !peer.voiceOnly).map((peer) => [peer.userId, peer]),
+      );
+      // Mapa Rooms (WS) + fantasmas SOLO de tu canal Discord.
+      let next: LivePeer[] = stateRef.current.peers
         .filter((peer) => !peer.voiceOnly)
         .map((peer) => {
           const voicePeer = voiceById.get(peer.userId);
@@ -1062,10 +1069,18 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             speaking: voicePeer.discordMuted ? false : peer.speaking,
           };
         });
+      if (inVoice && focusId) {
+        for (const peer of incoming) {
+          if (!peer.voiceOnly) continue;
+          if (peer.channelId && peer.channelId !== focusId) continue;
+          next = upsertLivePeer(next, { ...peer, voiceOnly: true });
+        }
+      }
       stateRef.current.peers = next;
       publishUiPeers();
 
-      const channelLabel = (data.voice?.focusChannelName || selfVoice?.channelName || "").replace(/^#/, "");
+      const rawName = (data.voice?.focusChannelName || selfVoice?.channelName || "").replace(/^#/, "");
+      const channelLabel = rawName.replace(/[^\p{L}\p{N}\s\-_.]/gu, "").trim() || (rawName ? "voz" : "");
       const liveCount = inVoice ? Math.max(1, data.voice?.liveCount || 1) : 0;
       setHud((current) => ({
         ...current,
@@ -1164,6 +1179,12 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
                 if (peer.voiceOnly) continue;
                 next = upsertLivePeer(next, { ...peer, actionKind: peer.actionKind ?? null, voiceOnly: false });
               }
+              // Conserva fantasmas de tu llamada (vienen de /api/rooms/voice, no del WS).
+              for (const peer of stateRef.current.peers) {
+                if (!peer.voiceOnly) continue;
+                if (next.some((item) => item.userId === peer.userId)) continue;
+                next = upsertLivePeer(next, peer);
+              }
               stateRef.current.peers = next;
               publishUiPeers();
             } else if ((message.type === "rooms.peer" || message.type === "move") && message.peer) {
@@ -1177,7 +1198,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             } else if (message.type === "rooms.toggles" && message.toggles) {
               stateRef.current.toggles = { ...stateRef.current.toggles, ...message.toggles };
             } else if ((message.type === "rooms.leave" || message.type === "leave") && message.userId) {
-              stateRef.current.peers = stateRef.current.peers.filter((peer) => peer.userId !== message.userId);
+              stateRef.current.peers = stateRef.current.peers.filter((peer) => (
+                peer.userId !== message.userId || peer.voiceOnly
+              ));
               publishUiPeers();
             }
           } catch {
@@ -1359,65 +1382,66 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         </div>
 
         <div className="rooms-hud" aria-label="Controles de Eyed Rooms">
-          <div className={`rooms-hud-voice ${hud.inVoice ? "" : "idle"}`}>
-            {hud.inVoice ? <PhoneCall size={15} /> : <Headphones size={15} />}
-            <div className="rooms-voice-copy">
-              <strong>{hud.inVoice ? `#${hud.channelName || "voz"}` : "Sin llamada"}</strong>
+          <div className="rooms-hud-top">
+            <div className={`rooms-hud-pill ${hud.inVoice ? "" : "idle"}`}>
+              {hud.inVoice ? <PhoneCall size={14} /> : <Headphones size={14} />}
               <span>
                 {hud.inVoice
-                  ? `${hud.liveCount} en canal · ${hud.peerCount} en mapa`
-                  : "Audio en Discord · solo ves a quien está en Rooms"}
+                  ? `#${hud.channelName || "voz"} · ${hud.liveCount}`
+                  : "Sin llamada"}
               </span>
+              <button
+                type="button"
+                className={hud.micOn ? "" : "is-muted"}
+                onClick={() => void toggleMic()}
+                disabled={hud.muteBusy}
+                title={hud.micOn ? "Silenciar" : "Activar mic"}
+              >
+                {hud.micOn ? <Mic size={14} /> : <MicOff size={14} />}
+              </button>
+              {discordVoiceUrl ? (
+                <a href={discordVoiceUrl} target="_blank" rel="noreferrer" title="Abrir Discord">
+                  <ExternalLink size={14} />
+                </a>
+              ) : null}
             </div>
-            <button
-              type="button"
-              className={hud.micOn ? "rooms-chip" : "rooms-chip is-muted"}
-              onClick={() => void toggleMic()}
-              disabled={hud.muteBusy}
-            >
-              {hud.micOn ? <Mic size={14} /> : <MicOff size={14} />}
-              {hud.micOn ? "Silenciar" : "Activar"}
-            </button>
-            {discordVoiceUrl ? (
-              <a className="rooms-chip rooms-chip-link" href={discordVoiceUrl} target="_blank" rel="noreferrer">
-                <ExternalLink size={14} />
-                Discord
-              </a>
-            ) : null}
-          </div>
 
-          <div className="rooms-hud-meta">
-            <strong>{hud.zoneName}</strong>
-            <span aria-live="polite">{hud.status}</span>
-          </div>
+            <div className="rooms-hud-pill rooms-hud-zone">
+              <strong>{hud.zoneName}</strong>
+            </div>
 
-          <div className="rooms-hud-tools">
-            <button
-              type="button"
-              onClick={() => (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract?.()}
-            >
-              E · Acción
-            </button>
-            <button type="button" onClick={() => toggle("night")}>
-              {hud.night ? <Sun size={14} /> : <Moon size={14} />}
-              {hud.night ? "Día" : "Noche"}
-            </button>
-            <button type="button" className={hud.showSeats ? "active" : ""} onClick={() => toggle("showSeats")}>
-              <Sofa size={14} />
-              Pistas
-            </button>
-            <button
-              type="button"
-              onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}
-            >
-              <Maximize2 size={14} />
-              Pantalla
-            </button>
+            <div className="rooms-hud-pill rooms-hud-actions">
+              <button
+                type="button"
+                onClick={() => (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract?.()}
+                title="Acción"
+              >
+                E
+              </button>
+              <button type="button" onClick={() => toggle("night")} title={hud.night ? "Día" : "Noche"}>
+                {hud.night ? <Sun size={14} /> : <Moon size={14} />}
+              </button>
+              <button
+                type="button"
+                className={hud.showSeats ? "active" : ""}
+                onClick={() => toggle("showSeats")}
+                title="Pistas"
+              >
+                <Sofa size={14} />
+              </button>
+              <button
+                type="button"
+                onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}
+                title="Pantalla completa"
+              >
+                <Maximize2 size={14} />
+              </button>
+            </div>
           </div>
 
           {hud.nearby.length ? (
             <div className="rooms-hud-nearby">
-              {hud.nearby.map((action) => (
+              {hud.nearby.slice(0, 3).map((action) => (
                 <button
                   key={action.id}
                   type="button"
@@ -1429,100 +1453,111 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             </div>
           ) : null}
 
-          <div className="rooms-hud-panel">
-            <div className="rooms-side-tabs" role="tablist">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === "zones"}
-                className={sidebarTab === "zones" ? "active" : ""}
-                onClick={() => setSidebarTab("zones")}
-              >
-                Zonas
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={sidebarTab === "people"}
-                className={sidebarTab === "people" ? "active" : ""}
-                onClick={() => setSidebarTab("people")}
-              >
-                Personas · {hud.peerCount}
-              </button>
-            </div>
+          <div className="rooms-hud-dock">
+            <button
+              type="button"
+              className={openMenu === "zones" ? "active" : ""}
+              onClick={() => setOpenMenu((current) => (current === "zones" ? null : "zones"))}
+            >
+              <MapIcon size={15} />
+              Zonas
+              {openMenu === "zones" ? <ChevronUp size={14} /> : null}
+            </button>
+            <button
+              type="button"
+              className={openMenu === "people" ? "active" : ""}
+              onClick={() => setOpenMenu((current) => (current === "people" ? null : "people"))}
+            >
+              <Users size={15} />
+              Personas · {hud.peerCount}
+              {openMenu === "people" ? <ChevronUp size={14} /> : null}
+            </button>
+          </div>
 
-            {sidebarTab === "zones" ? (
-              <div className="rooms-hud-scroll">
-                <div className="rooms-zones">
-                  {roomMap.zones.map((zone) => (
-                    <button
-                      type="button"
-                      key={zone.id}
-                      className={hud.zoneName === zone.name ? "active" : ""}
-                      onClick={() => goZone(zone.id)}
-                    >
-                      <span>{zone.name}</span>
-                      <small>Ir</small>
-                    </button>
-                  ))}
-                </div>
+          {openMenu ? (
+            <div className="rooms-hud-sheet" role="dialog" aria-label={openMenu === "zones" ? "Zonas" : "Personas"}>
+              <div className="rooms-hud-sheet-head">
+                <strong>{openMenu === "zones" ? "Zonas" : `Personas · ${hud.peerCount}`}</strong>
+                <button type="button" onClick={() => setOpenMenu(null)} aria-label="Cerrar">
+                  <X size={16} />
+                </button>
               </div>
-            ) : (
-              <div className="rooms-hud-scroll rooms-people">
-                <div className={`rooms-person ${hud.speaking ? "speaking" : ""} ${hud.micOn ? "" : "is-muted"}`}>
-                  <div className="rooms-dot">
-                    {viewer.image ? <img src={viewer.image} alt="" /> : viewer.name[0]?.toUpperCase()}
-                  </div>
-                  <div className="rooms-person-meta">
-                    <strong>{viewer.name}</strong>
-                    <small>
-                      Tú · {hud.zoneName}
-                      {hud.inVoice ? ` · #${hud.channelName}` : ""}
-                      {!hud.micOn ? " · silenciado" : ""}
-                    </small>
-                  </div>
-                  <button
-                    type="button"
-                    className={`rooms-peer-mute ${hud.micOn ? "" : "active"}`}
-                    onClick={() => void toggleMic()}
-                    disabled={hud.muteBusy}
-                    aria-label={hud.micOn ? "Silenciarte en Discord" : "Activar mic en Discord"}
-                  >
-                    {hud.micOn ? <Mic size={14} /> : <MicOff size={14} />}
-                  </button>
-                </div>
-                {peersUi.map((peer) => {
-                  const locallyMuted = Boolean(mutedPeers[peer.userId]);
-                  const showSpeaking = peer.speaking && !locallyMuted;
-                  return (
-                    <div
-                      className={`rooms-person ${showSpeaking ? "speaking" : ""} ${locallyMuted || !peer.micOn ? "is-muted" : ""}`}
-                      key={peer.userId}
-                    >
-                      <div className="rooms-dot">
-                        {peer.avatarUrl ? <img src={peer.avatarUrl} alt="" /> : peer.displayName[0]?.toUpperCase()}
-                      </div>
-                      <div className="rooms-person-meta">
-                        <strong>{peer.displayName}</strong>
-                        <small>
-                          {peer.inVoice ? `#${peer.channelName || "voz"}` : (peer.zoneId || "casa")}
-                          {!peer.micOn || peer.discordMuted ? " · mute" : ""}
-                        </small>
-                      </div>
+              {openMenu === "zones" ? (
+                <div className="rooms-hud-scroll">
+                  <div className="rooms-zones">
+                    {roomMap.zones.map((zone) => (
                       <button
                         type="button"
-                        className={`rooms-peer-mute ${locallyMuted ? "active" : ""}`}
-                        onClick={() => togglePeerMute(peer.userId)}
-                        aria-label={locallyMuted ? `Mostrar anillo de ${peer.displayName}` : `Ocultar anillo de ${peer.displayName}`}
+                        key={zone.id}
+                        className={hud.zoneName === zone.name ? "active" : ""}
+                        onClick={() => {
+                          goZone(zone.id);
+                          setOpenMenu(null);
+                        }}
                       >
-                        {locallyMuted ? <MicOff size={14} /> : <Mic size={14} />}
+                        <span>{zone.name}</span>
+                        <small>Ir</small>
                       </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="rooms-hud-scroll rooms-people">
+                  <div className={`rooms-person ${hud.speaking ? "speaking" : ""} ${hud.micOn ? "" : "is-muted"}`}>
+                    <div className="rooms-dot">
+                      {viewer.image ? <img src={viewer.image} alt="" /> : viewer.name[0]?.toUpperCase()}
                     </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+                    <div className="rooms-person-meta">
+                      <strong>{viewer.name}</strong>
+                      <small>
+                        Tú · {hud.zoneName}
+                        {hud.inVoice ? ` · #${hud.channelName}` : ""}
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className={`rooms-peer-mute ${hud.micOn ? "" : "active"}`}
+                      onClick={() => void toggleMic()}
+                      disabled={hud.muteBusy}
+                    >
+                      {hud.micOn ? <Mic size={14} /> : <MicOff size={14} />}
+                    </button>
+                  </div>
+                  {peersUi.map((peer) => {
+                    const locallyMuted = Boolean(mutedPeers[peer.userId]);
+                    const showSpeaking = peer.speaking && !locallyMuted;
+                    return (
+                      <div
+                        className={`rooms-person ${showSpeaking ? "speaking" : ""} ${locallyMuted || !peer.micOn ? "is-muted" : ""}`}
+                        key={peer.userId}
+                      >
+                        <div className="rooms-dot">
+                          {peer.avatarUrl ? <img src={peer.avatarUrl} alt="" /> : peer.displayName[0]?.toUpperCase()}
+                        </div>
+                        <div className="rooms-person-meta">
+                          <strong>{peer.displayName}</strong>
+                          <small>
+                            {peer.voiceOnly
+                              ? `Llamada · #${peer.channelName || "voz"}`
+                              : peer.inVoice
+                                ? `#${peer.channelName || "voz"}`
+                                : (peer.zoneId || "casa")}
+                          </small>
+                        </div>
+                        <button
+                          type="button"
+                          className={`rooms-peer-mute ${locallyMuted ? "active" : ""}`}
+                          onClick={() => togglePeerMute(peer.userId)}
+                        >
+                          {locallyMuted ? <MicOff size={14} /> : <Mic size={14} />}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ) : null}
         </div>
       </section>
     </div>
