@@ -427,6 +427,8 @@ const communityVoiceMemberSchema = z.object({
   channelId: snowflake,
   channelName: z.string(),
   muted: z.boolean(),
+  selfMuted: z.boolean().optional(),
+  serverMuted: z.boolean().optional(),
   deafened: z.boolean(),
   streaming: z.boolean(),
   video: z.boolean(),
@@ -452,6 +454,26 @@ export function getCommunityVoice(viewerId: string) {
   return eyedBotRequest(
     "/api/community/voice",
     { userId: viewerId, schema: communityVoiceSchema, timeoutMs: 8_000 },
+  );
+}
+
+export function setCommunityVoiceMute(viewerId: string, muted: boolean) {
+  return eyedBotRequest(
+    "/api/community/voice/mute",
+    {
+      userId: viewerId,
+      method: "POST",
+      body: { muted },
+      schema: z.object({
+        ok: z.boolean(),
+        muted: z.boolean(),
+        serverMuted: z.boolean().optional(),
+        selfMuted: z.boolean().optional(),
+        channelId: snowflake.nullable().optional(),
+        requestId: z.string().optional(),
+      }),
+      timeoutMs: 10_000,
+    },
   );
 }
 

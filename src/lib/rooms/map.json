@@ -1,5 +1,5 @@
 {
-  "width": 1400,
+  "width": 1660,
   "height": 960,
   "spawn": {
     "x": 700,
@@ -8,7 +8,7 @@
   "bounds": [
     35,
     35,
-    1365,
+    1625,
     925
   ],
   "walls": [
@@ -20,12 +20,6 @@
     },
     {
       "x": 160,
-      "y": 58,
-      "w": 14,
-      "h": 510
-    },
-    {
-      "x": 1226,
       "y": 58,
       "w": 14,
       "h": 510
@@ -89,6 +83,36 @@
       "y": 482,
       "w": 15,
       "h": 72
+    },
+    {
+      "x": 1226,
+      "y": 58,
+      "w": 14,
+      "h": 436
+    },
+    {
+      "x": 1226,
+      "y": 554,
+      "w": 14,
+      "h": 14
+    },
+    {
+      "x": 1240,
+      "y": 334,
+      "w": 260,
+      "h": 14
+    },
+    {
+      "x": 1486,
+      "y": 348,
+      "w": 14,
+      "h": 220
+    },
+    {
+      "x": 1240,
+      "y": 554,
+      "w": 246,
+      "h": 14
     }
   ],
   "objects": [
@@ -105,28 +129,35 @@
           "y": 139,
           "ax": 298,
           "ay": 179,
-          "label": "Sofá"
+          "label": "Sofá",
+          "facing": "S",
+          "objectId": "living_sofa"
         },
         {
           "x": 372,
           "y": 139,
           "ax": 372,
           "ay": 179,
-          "label": "Sofá"
+          "label": "Sofá",
+          "facing": "S",
+          "objectId": "living_sofa"
         },
         {
           "x": 446,
           "y": 139,
           "ax": 446,
           "ay": 179,
-          "label": "Sofá"
+          "label": "Sofá",
+          "facing": "S",
+          "objectId": "living_sofa"
         }
       ],
       "image": "assets/objects/living_sofa.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "S"
     },
     {
       "id": "living_table",
@@ -151,32 +182,44 @@
       "solid": true,
       "seats": [
         {
-          "x": 231,
-          "y": 252,
+          "x": 240.9,
+          "y": 247.5,
           "ax": 280,
           "ay": 252,
-          "label": "Sillón"
+          "label": "Sillón",
+          "facing": "E",
+          "objectId": "living_chair"
         }
       ],
       "image": "assets/objects/living_chair.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "E"
     },
     {
       "id": "living_tv",
-      "x": 554,
-      "y": 96,
+      "x": 317,
+      "y": 284,
       "w": 111,
-      "h": 60,
+      "h": 25,
       "solid": true,
       "seats": [],
       "image": "assets/objects/living_tv.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "living_tv",
+        "kind": "tv",
+        "label": "Encender / apagar TV",
+        "ax": 475,
+        "ay": 295,
+        "x": 372.5,
+        "y": 296
+      }
     },
     {
       "id": "living_plant",
@@ -190,12 +233,21 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "living_plant",
+        "kind": "water",
+        "label": "Regar planta",
+        "ax": 210.0,
+        "ay": 160,
+        "x": 210.0,
+        "y": 110.0
+      }
     },
     {
       "id": "living_plant2",
-      "x": 606,
-      "y": 247,
+      "x": 540,
+      "y": 236,
       "w": 59,
       "h": 59,
       "solid": true,
@@ -204,7 +256,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "living_plant2",
+        "kind": "water",
+        "label": "Regar planta",
+        "ax": 520,
+        "ay": 264,
+        "x": 569.5,
+        "y": 265.5
+      }
     },
     {
       "id": "gaming_desk_1",
@@ -218,7 +279,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "gaming_desk_1",
+        "kind": "computer",
+        "label": "Encender / apagar PC 1",
+        "ax": 800,
+        "ay": 239,
+        "x": 800.0,
+        "y": 115.5
+      }
     },
     {
       "id": "gaming_chair_1",
@@ -230,17 +300,20 @@
       "seats": [
         {
           "x": 800,
-          "y": 199,
+          "y": 189.52,
           "ax": 800,
           "ay": 239,
-          "label": "PC 1"
+          "label": "PC 1",
+          "facing": "N",
+          "objectId": "gaming_chair_1"
         }
       ],
       "image": "assets/objects/gaming_chair_1.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "gaming_desk_2",
@@ -254,7 +327,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "gaming_desk_2",
+        "kind": "computer",
+        "label": "Encender / apagar PC 2",
+        "ax": 970,
+        "ay": 239,
+        "x": 970.0,
+        "y": 115.5
+      }
     },
     {
       "id": "gaming_chair_2",
@@ -266,17 +348,20 @@
       "seats": [
         {
           "x": 970,
-          "y": 199,
+          "y": 189.52,
           "ax": 970,
           "ay": 239,
-          "label": "PC 2"
+          "label": "PC 2",
+          "facing": "N",
+          "objectId": "gaming_chair_2"
         }
       ],
       "image": "assets/objects/gaming_chair_2.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "gaming_desk_3",
@@ -290,7 +375,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "gaming_desk_3",
+        "kind": "computer",
+        "label": "Encender / apagar PC 3",
+        "ax": 1140,
+        "ay": 239,
+        "x": 1140.0,
+        "y": 115.5
+      }
     },
     {
       "id": "gaming_chair_3",
@@ -302,17 +396,20 @@
       "seats": [
         {
           "x": 1140,
-          "y": 199,
+          "y": 189.52,
           "ax": 1140,
           "ay": 239,
-          "label": "PC 3"
+          "label": "PC 3",
+          "facing": "N",
+          "objectId": "gaming_chair_3"
         }
       ],
       "image": "assets/objects/gaming_chair_3.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "gaming_sofa",
@@ -324,24 +421,29 @@
       "seats": [
         {
           "x": 800,
-          "y": 289,
+          "y": 276.38,
           "ax": 800,
           "ay": 244,
-          "label": "Sofá gaming"
+          "label": "Sofá gaming",
+          "facing": "N",
+          "objectId": "gaming_sofa"
         },
         {
           "x": 870,
-          "y": 289,
+          "y": 276.38,
           "ax": 870,
           "ay": 244,
-          "label": "Sofá gaming"
+          "label": "Sofá gaming",
+          "facing": "N",
+          "objectId": "gaming_sofa"
         }
       ],
       "image": "assets/objects/gaming_sofa.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "gaming_plant",
@@ -355,7 +457,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "gaming_plant",
+        "kind": "water",
+        "label": "Regar planta",
+        "ax": 1135,
+        "ay": 279,
+        "x": 1182.0,
+        "y": 273.0
+      }
     },
     {
       "id": "kitchen_counter",
@@ -369,7 +480,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "kitchen_counter",
+        "kind": "wash",
+        "label": "Lavar los platos",
+        "ax": 260,
+        "ay": 417,
+        "x": 255.5,
+        "y": 372.0
+      }
     },
     {
       "id": "kitchen_stove",
@@ -383,7 +503,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "kitchen_stove",
+        "kind": "cook",
+        "label": "Cocinar",
+        "ax": 375,
+        "ay": 420,
+        "x": 374.5,
+        "y": 372.0
+      }
     },
     {
       "id": "kitchen_fridge",
@@ -397,7 +526,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "kitchen_fridge",
+        "kind": "fridge",
+        "label": "Abrir / cerrar nevera",
+        "ax": 468,
+        "ay": 427,
+        "x": 468.0,
+        "y": 378.0
+      }
     },
     {
       "id": "kitchen_table",
@@ -422,18 +560,21 @@
       "solid": true,
       "seats": [
         {
-          "x": 246,
-          "y": 479,
+          "x": 252.3,
+          "y": 473.0,
           "ax": 208,
           "ay": 482,
-          "label": "Comedor"
+          "label": "Comedor",
+          "facing": "E",
+          "objectId": "kitchen_chair_1"
         }
       ],
       "image": "assets/objects/kitchen_chair_1.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "E"
     },
     {
       "id": "kitchen_chair_2",
@@ -444,18 +585,21 @@
       "solid": true,
       "seats": [
         {
-          "x": 435,
-          "y": 479,
+          "x": 428.7,
+          "y": 473.0,
           "ax": 486,
           "ay": 482,
-          "label": "Comedor"
+          "label": "Comedor",
+          "facing": "W",
+          "objectId": "kitchen_chair_2"
         }
       ],
       "image": "assets/objects/kitchen_chair_2.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "W"
     },
     {
       "id": "kitchen_chair_3",
@@ -467,17 +611,20 @@
       "seats": [
         {
           "x": 337,
-          "y": 537,
-          "ax": 316,
-          "ay": 548,
-          "label": "Comedor"
+          "y": 526.92,
+          "ax": 296,
+          "ay": 533,
+          "label": "Comedor",
+          "facing": "N",
+          "objectId": "kitchen_chair_3"
         }
       ],
       "image": "assets/objects/kitchen_chair_3.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "hall_plant",
@@ -491,7 +638,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "hall_plant",
+        "kind": "water",
+        "label": "Regar planta",
+        "ax": 582.5,
+        "ay": 428,
+        "x": 582.5,
+        "y": 378.0
+      }
     },
     {
       "id": "hall_plant2",
@@ -505,7 +661,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "hall_plant2",
+        "kind": "water",
+        "label": "Regar planta",
+        "ax": 774,
+        "ay": 513,
+        "x": 821.5,
+        "y": 515.0
+      }
     },
     {
       "id": "bedroom_bed",
@@ -519,7 +684,37 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "bedroom_bed",
+        "kind": "sleep",
+        "label": "Dormir en cama doble",
+        "ax": 1045,
+        "ay": 450,
+        "x": 1138,
+        "y": 430,
+        "capacity": 2,
+        "slots": [
+          {
+            "id": "bedroom_bed_left",
+            "label": "Dormir · lado izquierdo",
+            "x": 1107,
+            "y": 396,
+            "ax": 1045,
+            "ay": 450,
+            "facing": "N"
+          },
+          {
+            "id": "bedroom_bed_right",
+            "label": "Dormir · lado derecho",
+            "x": 1169,
+            "y": 396,
+            "ax": 1175,
+            "ay": 523,
+            "facing": "N"
+          }
+        ]
+      }
     },
     {
       "id": "bedroom_desk",
@@ -533,7 +728,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "bedroom_desk",
+        "kind": "computer",
+        "label": "Encender / apagar PC",
+        "ax": 990,
+        "ay": 419,
+        "x": 946.0,
+        "y": 375.5
+      }
     },
     {
       "id": "bedroom_chair",
@@ -545,17 +749,20 @@
       "seats": [
         {
           "x": 949,
-          "y": 450,
+          "y": 438.76,
           "ax": 949,
           "ay": 484,
-          "label": "Escritorio"
+          "label": "Escritorio",
+          "facing": "N",
+          "objectId": "bedroom_chair"
         }
       ],
       "image": "assets/objects/bedroom_chair.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "bedroom_plant",
@@ -569,7 +776,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "bedroom_plant",
+        "kind": "water",
+        "label": "Regar planta",
+        "ax": 950,
+        "ay": 516,
+        "x": 912.0,
+        "y": 521.0
+      }
     },
     {
       "id": "pool",
@@ -583,7 +799,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "pool",
+        "kind": "swim",
+        "label": "Nadar",
+        "ax": 480,
+        "ay": 630,
+        "x": 470,
+        "y": 680
+      }
     },
     {
       "id": "pool_lounger_1",
@@ -597,15 +822,19 @@
           "x": 277,
           "y": 850,
           "ax": 277,
-          "ay": 812,
-          "label": "Tumbona"
+          "ay": 895,
+          "label": "Tumbona",
+          "facing": "W",
+          "objectId": "pool_lounger_1",
+          "pose": "recline"
         }
       ],
       "image": "assets/objects/pool_lounger_1.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "W"
     },
     {
       "id": "pool_lounger_2",
@@ -619,15 +848,19 @@
           "x": 422,
           "y": 850,
           "ax": 422,
-          "ay": 812,
-          "label": "Tumbona"
+          "ay": 895,
+          "label": "Tumbona",
+          "facing": "W",
+          "objectId": "pool_lounger_2",
+          "pose": "recline"
         }
       ],
       "image": "assets/objects/pool_lounger_2.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "W"
     },
     {
       "id": "patio_table",
@@ -656,14 +889,17 @@
           "y": 691,
           "ax": 1049,
           "ay": 646,
-          "label": "Silla patio"
+          "label": "Silla patio",
+          "facing": "S",
+          "objectId": "patio_chair_1"
         }
       ],
       "image": "assets/objects/patio_chair_1.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "S"
     },
     {
       "id": "patio_chair_2",
@@ -675,17 +911,20 @@
       "seats": [
         {
           "x": 1049,
-          "y": 845,
+          "y": 834.48,
           "ax": 1049,
           "ay": 873,
-          "label": "Silla patio"
+          "label": "Silla patio",
+          "facing": "N",
+          "objectId": "patio_chair_2"
         }
       ],
       "image": "assets/objects/patio_chair_2.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "patio_chair_3",
@@ -696,18 +935,21 @@
       "solid": true,
       "seats": [
         {
-          "x": 933,
-          "y": 769,
+          "x": 940.55,
+          "y": 764.0,
           "ax": 895,
           "ay": 765,
-          "label": "Silla patio"
+          "label": "Silla patio",
+          "facing": "E",
+          "objectId": "patio_chair_3"
         }
       ],
       "image": "assets/objects/patio_chair_3.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "E"
     },
     {
       "id": "patio_chair_4",
@@ -718,18 +960,21 @@
       "solid": true,
       "seats": [
         {
-          "x": 1161,
-          "y": 769,
+          "x": 1154.45,
+          "y": 764.0,
           "ax": 1203,
           "ay": 765,
-          "label": "Silla patio"
+          "label": "Silla patio",
+          "facing": "W",
+          "objectId": "patio_chair_4"
         }
       ],
       "image": "assets/objects/patio_chair_4.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "W"
     },
     {
       "id": "patio_grill",
@@ -743,7 +988,16 @@
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "interaction": {
+        "id": "patio_grill",
+        "kind": "grill",
+        "label": "Preparar barbacoa",
+        "ax": 1185,
+        "ay": 735,
+        "x": 1184.0,
+        "y": 685.0
+      }
     },
     {
       "id": "garden_tree_1",
@@ -803,7 +1057,7 @@
     },
     {
       "id": "garden_tree_5",
-      "x": 1271,
+      "x": 1531,
       "y": 100,
       "w": 78,
       "h": 83,
@@ -817,7 +1071,7 @@
     },
     {
       "id": "garden_tree_6",
-      "x": 1264,
+      "x": 1524,
       "y": 290,
       "w": 78,
       "h": 83,
@@ -831,7 +1085,7 @@
     },
     {
       "id": "garden_tree_7",
-      "x": 1260,
+      "x": 1520,
       "y": 490,
       "w": 78,
       "h": 83,
@@ -845,7 +1099,7 @@
     },
     {
       "id": "garden_tree_8",
-      "x": 1267,
+      "x": 1527,
       "y": 730,
       "w": 78,
       "h": 83,
@@ -901,7 +1155,7 @@
     },
     {
       "id": "garden_tree_12",
-      "x": 1260,
+      "x": 1520,
       "y": 850,
       "w": 78,
       "h": 83,
@@ -926,21 +1180,26 @@
           "y": 640,
           "ax": 572,
           "ay": 661,
-          "label": "Banco jardín"
+          "label": "Banco jardín",
+          "facing": "S",
+          "objectId": "garden_bench_1"
         },
         {
           "x": 612,
           "y": 640,
           "ax": 612,
           "ay": 661,
-          "label": "Banco jardín"
+          "label": "Banco jardín",
+          "facing": "S",
+          "objectId": "garden_bench_1"
         }
       ],
       "image": "assets/objects/garden_bench_1.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "S"
     },
     {
       "id": "garden_bench_2",
@@ -955,21 +1214,26 @@
           "y": 640,
           "ax": 791,
           "ay": 661,
-          "label": "Banco jardín"
+          "label": "Banco jardín",
+          "facing": "S",
+          "objectId": "garden_bench_2"
         },
         {
           "x": 831,
           "y": 640,
           "ax": 831,
           "ay": 661,
-          "label": "Banco jardín"
+          "label": "Banco jardín",
+          "facing": "S",
+          "objectId": "garden_bench_2"
         }
       ],
       "image": "assets/objects/garden_bench_2.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "S"
     },
     {
       "id": "garden_bench_3",
@@ -981,24 +1245,29 @@
       "seats": [
         {
           "x": 578,
-          "y": 899,
-          "ax": 578,
-          "ay": 920,
-          "label": "Banco jardín"
+          "y": 888.92,
+          "ax": 533,
+          "ay": 891,
+          "label": "Banco jardín",
+          "facing": "N",
+          "objectId": "garden_bench_3"
         },
         {
           "x": 618,
-          "y": 899,
-          "ax": 618,
-          "ay": 920,
-          "label": "Banco jardín"
+          "y": 888.92,
+          "ax": 663,
+          "ay": 891,
+          "label": "Banco jardín",
+          "facing": "N",
+          "objectId": "garden_bench_3"
         }
       ],
       "image": "assets/objects/garden_bench_3.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "garden_bench_4",
@@ -1010,24 +1279,29 @@
       "seats": [
         {
           "x": 807,
-          "y": 899,
-          "ax": 807,
-          "ay": 920,
-          "label": "Banco jardín"
+          "y": 888.92,
+          "ax": 762,
+          "ay": 891,
+          "label": "Banco jardín",
+          "facing": "N",
+          "objectId": "garden_bench_4"
         },
         {
           "x": 847,
-          "y": 899,
-          "ax": 847,
-          "ay": 920,
-          "label": "Banco jardín"
+          "y": 888.92,
+          "ax": 892,
+          "ay": 891,
+          "label": "Banco jardín",
+          "facing": "N",
+          "objectId": "garden_bench_4"
         }
       ],
       "image": "assets/objects/garden_bench_4.png",
       "offset": [
         -8,
         -8
-      ]
+      ],
+      "facing": "N"
     },
     {
       "id": "fountain",
@@ -1036,7 +1310,108 @@
       "w": 90,
       "h": 68,
       "solid": true,
-      "seats": []
+      "seats": [],
+      "interaction": {
+        "id": "fountain",
+        "kind": "fountain",
+        "label": "Activar / pausar fuente",
+        "ax": 700,
+        "ay": 755,
+        "x": 700.0,
+        "y": 806.0
+      }
+    },
+    {
+      "id": "bath_tub",
+      "x": 1250,
+      "y": 353,
+      "w": 112,
+      "h": 70,
+      "solid": true,
+      "seats": [],
+      "image": "assets/objects/bath_tub.png",
+      "offset": [
+        -8,
+        -8
+      ],
+      "interaction": {
+        "id": "bath_tub",
+        "kind": "bath",
+        "label": "Bañarse",
+        "ax": 1306,
+        "ay": 443,
+        "x": 1306,
+        "y": 388
+      }
+    },
+    {
+      "id": "bath_shower",
+      "x": 1395,
+      "y": 352,
+      "w": 78,
+      "h": 78,
+      "solid": true,
+      "seats": [],
+      "image": "assets/objects/bath_shower.png",
+      "offset": [
+        -8,
+        -8
+      ],
+      "interaction": {
+        "id": "bath_shower",
+        "kind": "shower",
+        "label": "Ducharse",
+        "ax": 1434,
+        "ay": 450,
+        "x": 1434,
+        "y": 390
+      }
+    },
+    {
+      "id": "bath_sink",
+      "x": 1407,
+      "y": 480,
+      "w": 64,
+      "h": 53,
+      "solid": true,
+      "seats": [],
+      "image": "assets/objects/bath_sink.png",
+      "offset": [
+        -8,
+        -8
+      ],
+      "interaction": {
+        "id": "bath_sink",
+        "kind": "wash",
+        "label": "Lavarse las manos",
+        "ax": 1390,
+        "ay": 507,
+        "x": 1439.0,
+        "y": 506.5
+      }
+    },
+    {
+      "id": "bath_toilet",
+      "x": 1320,
+      "y": 484,
+      "w": 50,
+      "h": 60,
+      "solid": true,
+      "seats": [],
+      "image": "assets/objects/bath_toilet.png",
+      "offset": [
+        -8,
+        -8
+      ],
+      "interaction": {
+        "id": "bath_toilet",
+        "kind": "toilet",
+        "label": "Usar el WC",
+        "ax": 1300,
+        "ay": 515,
+        "x": 1345,
+        "y": 522
+      }
     }
   ],
   "zones": [
@@ -1086,6 +1461,15 @@
       "image": "assets/zones/bedroom.png"
     },
     {
+      "id": "bathroom",
+      "name": "Baño",
+      "x": 1226,
+      "y": 334,
+      "w": 274,
+      "h": 234,
+      "image": "assets/zones/bathroom.png"
+    },
+    {
       "id": "pool",
       "name": "Piscina",
       "x": 175,
@@ -1108,9 +1492,230 @@
       "name": "Jardín",
       "x": 30,
       "y": 580,
-      "w": 1340,
+      "w": 1600,
       "h": 350,
       "image": "assets/zones/garden.png"
+    }
+  ],
+  "version": 4,
+  "interactionNotes": {
+    "toggle": "Persistent local state; use again to reverse",
+    "pose": "Stays active until E or movement (swim allows movement inside pool)",
+    "timed": "Ends automatically after 4.2 seconds",
+    "lighting": "Independent light states, night shadow mask, indoor clipping. Lantern bases are decorative."
+  },
+  "lights": [
+    {
+      "id": "light_living",
+      "zone": "living",
+      "label": "Luz · Salón",
+      "x": 426,
+      "y": 182,
+      "radius": 245,
+      "color": "#ffdca0",
+      "type": "ceiling",
+      "defaultOn": true,
+      "clip": [
+        174,
+        72,
+        512,
+        248
+      ]
+    },
+    {
+      "id": "light_gaming",
+      "zone": "gaming",
+      "label": "Luz · Gaming",
+      "x": 970,
+      "y": 235,
+      "radius": 245,
+      "color": "#c3adff",
+      "type": "ceiling",
+      "defaultOn": true,
+      "clip": [
+        699,
+        72,
+        527,
+        248
+      ]
+    },
+    {
+      "id": "light_kitchen",
+      "zone": "kitchen",
+      "label": "Luz · Cocina",
+      "x": 355,
+      "y": 427,
+      "radius": 205,
+      "color": "#ffe2af",
+      "type": "ceiling",
+      "defaultOn": true,
+      "clip": [
+        174,
+        333,
+        352,
+        221
+      ]
+    },
+    {
+      "id": "light_hall",
+      "zone": "hall",
+      "label": "Luz · Recibidor",
+      "x": 700,
+      "y": 441,
+      "radius": 190,
+      "color": "#ffda9a",
+      "type": "ceiling",
+      "defaultOn": true,
+      "clip": [
+        539,
+        333,
+        322,
+        221
+      ]
+    },
+    {
+      "id": "light_bedroom",
+      "zone": "bedroom",
+      "label": "Luz · Dormitorio",
+      "x": 1047,
+      "y": 441,
+      "radius": 205,
+      "color": "#ffdab6",
+      "type": "ceiling",
+      "defaultOn": true,
+      "clip": [
+        874,
+        333,
+        352,
+        221
+      ]
+    },
+    {
+      "id": "light_bathroom",
+      "zone": "bathroom",
+      "label": "Luz · Baño",
+      "x": 1360,
+      "y": 453,
+      "radius": 160,
+      "color": "#e5f3ff",
+      "type": "ceiling",
+      "defaultOn": true,
+      "clip": [
+        1240,
+        348,
+        246,
+        206
+      ]
+    },
+    {
+      "id": "lantern_1",
+      "zone": "outside",
+      "label": "Farol exterior 1",
+      "x": 619,
+      "y": 585,
+      "radius": 115,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_2",
+      "zone": "outside",
+      "label": "Farol exterior 2",
+      "x": 781,
+      "y": 585,
+      "radius": 115,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_3",
+      "zone": "outside",
+      "label": "Farol exterior 3",
+      "x": 185,
+      "y": 608,
+      "radius": 145,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_4",
+      "zone": "outside",
+      "label": "Farol exterior 4",
+      "x": 522,
+      "y": 900,
+      "radius": 115,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_5",
+      "zone": "outside",
+      "label": "Farol exterior 5",
+      "x": 884,
+      "y": 605,
+      "radius": 125,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_6",
+      "zone": "outside",
+      "label": "Farol exterior 6",
+      "x": 1219,
+      "y": 885,
+      "radius": 135,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_7",
+      "zone": "outside",
+      "label": "Farol exterior 7",
+      "x": 681,
+      "y": 886,
+      "radius": 130,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_8",
+      "zone": "outside",
+      "label": "Farol exterior 8",
+      "x": 752,
+      "y": 714,
+      "radius": 115,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_9",
+      "zone": "outside",
+      "label": "Farol exterior 9",
+      "x": 1460,
+      "y": 612,
+      "radius": 125,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
+    },
+    {
+      "id": "lantern_10",
+      "zone": "outside",
+      "label": "Farol exterior 10",
+      "x": 125,
+      "y": 600,
+      "radius": 120,
+      "color": "#ffd091",
+      "type": "lantern",
+      "defaultOn": true
     }
   ]
 }

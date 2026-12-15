@@ -1,5 +1,5 @@
 import mapJson from "./map.json";
-import type { RoomMap, RoomSeat, RoomZone } from "./types";
+import type { RoomInteraction, RoomMap, RoomSeat, RoomZone } from "./types";
 
 export const ROOM_ID = "garden-house";
 export const ROOM_ASSETS = {
@@ -15,12 +15,17 @@ export const ROOM_DESTINATIONS: Record<string, [number, number]> = {
   kitchen: [475, 433],
   hall: [700, 480],
   bedroom: [1035, 480],
-  pool: [350, 610],
-  patio: [1050, 600],
-  garden: [700, 720],
+  bathroom: [1360, 450],
+  pool: [350, 700],
+  patio: [1050, 650],
+  garden: [700, 780],
 };
 
-export const roomMap = mapJson as RoomMap;
+export const roomMap = mapJson as unknown as RoomMap;
+
+const POSE_KINDS = new Set(["sleep", "bath", "swim", "toilet", "shower"]);
+const TOGGLE_KINDS = new Set(["tv", "computer", "fridge", "grill"]);
+const TIMED_KINDS = new Set(["water", "cook", "wash", "fountain"]);
 
 export function listSeats(map: RoomMap = roomMap): Array<RoomSeat & { key: string; objectId: string }> {
   const seats: Array<RoomSeat & { key: string; objectId: string }> = [];
@@ -34,6 +39,40 @@ export function listSeats(map: RoomMap = roomMap): Array<RoomSeat & { key: strin
     });
   }
   return seats;
+}
+
+export function listInteractions(map: RoomMap = roomMap): RoomInteraction[] {
+  const actions: RoomInteraction[] = [];
+  for (const object of map.objects) {
+    if (!object.interaction) continue;
+    const base = object.interaction;
+    if (base.slots?.length) {
+      for (const slot of base.slots) {
+        actions.push({
+          ...base,
+          id: slot.id,
+          label: slot.label,
+          x: slot.x,
+          y: slot.y,
+          ax: slot.ax,
+          ay: slot.ay,
+          capacity: 1,
+          slots: undefined,
+        });
+      }
+    } else {
+      actions.push(base);
+    }
+  }
+  return actions;
+}
+
+export function interactionMode(kind: string): "pose" | "toggle" | "timed" {
+  if (POSE_KINDS.has(kind)) return "pose";
+  if (TOGGLE_KINDS.has(kind)) return "toggle";
+  if (TIMED_KINDS.has(kind)) return "timed";
+  if (kind === "sleep" || kind === "bath" || kind === "swim" || kind === "toilet") return "pose";
+  return "timed";
 }
 
 export function zoneAt(x: number, y: number, map: RoomMap = roomMap): RoomZone | null {

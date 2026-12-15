@@ -10,16 +10,25 @@ import {
   Sofa,
   Sun,
   ExternalLink,
+  Maximize2,
 } from "lucide-react";
 import {
   ROOM_ASSETS,
   ROOM_DESTINATIONS,
   ROOM_ID,
+  interactionMode,
+  listInteractions,
   listSeats,
   roomMap,
   zoneAt,
 } from "@/lib/rooms/map";
-import type { CommunityVoiceMember, RoomPresencePeer, RoomSeat } from "@/lib/rooms/types";
+import type {
+  CommunityVoiceMember,
+  RoomFacing,
+  RoomInteraction,
+  RoomPresencePeer,
+  RoomSeat,
+} from "@/lib/rooms/types";
 
 type PresenceResponse = {
   peers: RoomPresencePeer[];
@@ -46,11 +55,19 @@ type Props = {
 
 type LocalSeat = RoomSeat & { key: string; objectId: string };
 type LivePeer = RoomPresencePeer & { rx: number; ry: number; tx: number; ty: number };
+type ActionMode = {
+  id: string;
+  kind: string;
+  label: string;
+  until: number | null;
+  facing: RoomFacing;
+};
 
 const POS_SYNC_MS = 160;
 const HTTP_BACKUP_MS = 2500;
 const VOICE_SYNC_MS = 2800;
 const PEER_LERP = 16;
+const TIMED_MS = 4200;
 
 function loadImage(src: string, fallback?: string) {
   const image = new Image();
@@ -63,6 +80,11 @@ function loadImage(src: string, fallback?: string) {
   }
   image.src = src;
   return image;
+}
+
+function facingToMirror(facing: RoomFacing | 1 | -1 | undefined): 1 | -1 {
+  if (facing === -1 || facing === "W") return -1;
+  return 1;
 }
 
 function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
@@ -102,11 +124,14 @@ function upsertLivePeer(list: LivePeer[], peer: RoomPresencePeer): LivePeer[] {
 
 export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLElement>(null);
   const stateRef = useRef({
     x: roomMap.spawn.x,
     y: roomMap.spawn.y,
     facing: 1 as 1 | -1,
+    facingCardinal: "S" as RoomFacing,
     sitting: null as LocalSeat | null,
+    mode: null as ActionMode | null,
     route: [] as Array<{ x: number; y: number }>,
     onArrive: null as null | (() => void),
     keys: {} as Record<string, boolean>,
@@ -116,12 +141,15 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     speaking: false,
     peers: [] as LivePeer[],
     wsReady: false,
+    toggles: {} as Record<string, boolean>,
+    lights: Object.fromEntries((roomMap.lights || []).map((light) => [light.id, light.defaultOn !== false])),
     status: "Haz clic en el mapa para caminar.",
     zoneName: "Recibidor",
+    nearby: [] as RoomInteraction[],
   });
   const [hud, setHud] = useState({
     zoneName: "Recibidor",
-    status: "Haz clic en el mapa para caminar.",
+    status: "Haz clic en el mapa para caminar · E interactúa · N noche · F pantalla completa.",
     night: false,
     showSeats: true,
     micOn: true,
@@ -130,12 +158,17 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     inVoice: false,
     channelName: null as string | null,
     liveCount: 0,
+    muteBusy: false,
+    nearby: [] as Array<{ id: string; label: string }>,
   });
   const [peersUi, setPeersUi] = useState<RoomPresencePeer[]>([]);
   const [mutedPeers, setMutedPeers] = useState<Record<string, boolean>>({});
-  const discordMuteLock = useRef(false);
+  const selfMuteLock = useRef(false);
+  const roomsServerMute = useRef(false);
+  const muteBusy = useRef(false);
 
   const seats = useMemo(() => listSeats(roomMap), []);
+  const actions = useMemo(() => listInteractions(roomMap), []);
   const obstacles = useMemo(
     () => [...roomMap.walls, ...roomMap.objects.filter((object) => object.solid)],
     [],
@@ -151,12 +184,17 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     const standing = loadImage(ROOM_ASSETS.standing);
     const sittingImg = loadImage(ROOM_ASSETS.sitting);
     const avatarCache = new Map<string, HTMLImageElement>();
+    const lightMask = document.createElement("canvas");
+    lightMask.width = roomMap.width;
+    lightMask.height = roomMap.height;
+    const lightCtx = lightMask.getContext("2d");
+    let lightDirty = true;
 
     const step = 10;
-    const nx = 134;
-    const ny = 90;
-    const ox = 35;
-    const oy = 35;
+    const ox = roomMap.bounds[0];
+    const oy = roomMap.bounds[1];
+    const nx = Math.floor((roomMap.bounds[2] - ox) / step) + 1;
+    const ny = Math.floor((roomMap.bounds[3] - oy) / step) + 1;
     const pt = (i: number) => ({ x: ox + (i % nx) * step, y: oy + Math.floor(i / nx) * step });
     const free = (x: number, y: number) => (
       x >= roomMap.bounds[0]
@@ -184,10 +222,16 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       return best;
     };
 
-    const taken = (seat: LocalSeat) => {
+    const takenSeat = (seat: LocalSeat) => {
       const s = stateRef.current;
       if (s.sitting?.key === seat.key) return true;
       return s.peers.some((peer) => peer.seatKey === seat.key || (peer.sitting && Math.hypot(peer.x - seat.x, peer.y - seat.y) < 12));
+    };
+
+    const takenAction = (action: RoomInteraction) => {
+      const s = stateRef.current;
+      if (s.mode?.id === action.id || s.sitting?.key === action.id) return true;
+      return s.peers.some((peer) => peer.seatKey === action.id);
     };
 
     const say = (text: string) => {
@@ -195,18 +239,36 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       setHud((current) => ({ ...current, status: text }));
     };
 
+    const publishNearby = () => {
+      const list = stateRef.current.nearby.map((item) => ({ id: item.id, label: item.label }));
+      setHud((current) => {
+        const same = current.nearby.length === list.length
+          && current.nearby.every((item, index) => item.id === list[index]?.id);
+        return same ? current : { ...current, nearby: list };
+      });
+    };
+
     const stand = () => {
       const s = stateRef.current;
-      if (!s.sitting) return;
-      const q = pt(nearest(s.sitting.ax, s.sitting.ay));
-      s.x = q.x;
-      s.y = q.y;
+      if (!s.sitting && !s.mode) return;
+      const anchor = s.sitting || (s.mode
+        ? actions.find((item) => item.id === s.mode?.id)
+        : null);
+      if (anchor) {
+        const q = pt(nearest(anchor.ax, anchor.ay));
+        s.x = q.x;
+        s.y = q.y;
+      }
       s.sitting = null;
+      s.mode = null;
       say("Te has levantado.");
     };
 
     const go = (x: number, y: number, cb: null | (() => void) = null) => {
-      stand();
+      if (stateRef.current.mode?.kind !== "swim") stand();
+      else {
+        stateRef.current.mode = null;
+      }
       const a = nearest(stateRef.current.x, stateRef.current.y);
       const b = nearest(x, y);
       if (a < 0 || b < 0) return;
@@ -236,11 +298,11 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       route.reverse();
       stateRef.current.route = route;
       stateRef.current.onArrive = cb;
-      say(cb ? "Acercándote al asiento…" : "Caminando…");
+      say(cb ? "Acercándote…" : "Caminando…");
     };
 
     const sit = (seat: LocalSeat) => {
-      if (taken(seat) && stateRef.current.sitting?.key !== seat.key) {
+      if (takenSeat(seat) && stateRef.current.sitting?.key !== seat.key) {
         say("Ese asiento está ocupado.");
         return;
       }
@@ -248,45 +310,144 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         stateRef.current.x = seat.x;
         stateRef.current.y = seat.y;
         stateRef.current.sitting = seat;
+        stateRef.current.mode = null;
+        if (seat.facing) {
+          stateRef.current.facingCardinal = seat.facing;
+          stateRef.current.facing = facingToMirror(seat.facing);
+        }
         say(`Sentado: ${seat.label} · E para levantarte.`);
       });
     };
 
-    const interact = () => {
-      if (stateRef.current.sitting) {
+    const startPose = (action: RoomInteraction) => {
+      if (takenAction(action) && stateRef.current.mode?.id !== action.id) {
+        say("Ese sitio está ocupado.");
+        return;
+      }
+      go(action.ax, action.ay, () => {
+        stateRef.current.x = action.x;
+        stateRef.current.y = action.y;
+        stateRef.current.sitting = null;
+        const slotFacing = roomMap.objects
+          .flatMap((object) => object.interaction?.slots || [])
+          .find((slot) => slot.id === action.id)?.facing
+          || "S";
+        stateRef.current.facingCardinal = slotFacing;
+        stateRef.current.facing = facingToMirror(slotFacing);
+        const modeType = interactionMode(action.kind);
+        stateRef.current.mode = {
+          id: action.id,
+          kind: action.kind,
+          label: action.label,
+          until: modeType === "timed" ? performance.now() + TIMED_MS : null,
+          facing: slotFacing,
+        };
+        say(`${action.label} · E para terminar.`);
+      });
+    };
+
+    const useAction = (action: RoomInteraction) => {
+      const mode = interactionMode(action.kind);
+      if (mode === "toggle") {
+        go(action.ax, action.ay, () => {
+          const on = !stateRef.current.toggles[action.id];
+          stateRef.current.toggles[action.id] = on;
+          say(on ? `${action.label} · activado` : `${action.label} · apagado`);
+        });
+        return;
+      }
+      if (stateRef.current.mode?.id === action.id) {
         stand();
         return;
       }
-      const nearby = seats
-        .filter((seat) => !taken(seat))
-        .sort((a, b) => Math.hypot(a.ax - stateRef.current.x, a.ay - stateRef.current.y) - Math.hypot(b.ax - stateRef.current.x, b.ay - stateRef.current.y));
-      if (nearby.length && Math.hypot(nearby[0].ax - stateRef.current.x, nearby[0].ay - stateRef.current.y) < 120) {
-        sit(nearby[0]);
+      startPose(action);
+    };
+
+    const localActions = () => actions
+      .filter((action) => !takenAction(action) || stateRef.current.mode?.id === action.id)
+      .filter((action) => Math.hypot(action.ax - stateRef.current.x, action.ay - stateRef.current.y) < 155)
+      .sort((a, b) => Math.hypot(a.ax - stateRef.current.x, a.ay - stateRef.current.y) - Math.hypot(b.ax - stateRef.current.x, b.ay - stateRef.current.y));
+
+    const interact = (forcedId?: string) => {
+      if (stateRef.current.sitting || (stateRef.current.mode && !forcedId)) {
+        stand();
+        return;
+      }
+      const nearby = localActions();
+      const target = forcedId ? actions.find((item) => item.id === forcedId) : nearby[0];
+      if (target && Math.hypot(target.ax - stateRef.current.x, target.ay - stateRef.current.y) < 160) {
+        useAction(target);
+        return;
+      }
+      const nearSeat = seats
+        .filter((seat) => !takenSeat(seat))
+        .sort((a, b) => Math.hypot(a.ax - stateRef.current.x, a.ay - stateRef.current.y) - Math.hypot(b.ax - stateRef.current.x, b.ay - stateRef.current.y))[0];
+      if (nearSeat && Math.hypot(nearSeat.ax - stateRef.current.x, nearSeat.ay - stateRef.current.y) < 120) {
+        sit(nearSeat);
       } else {
-        say("Acércate a un asiento libre.");
+        say("Acércate a un asiento o a un objeto con ◆.");
+      }
+    };
+
+    const faceMove = (dx: number, dy: number) => {
+      if (Math.abs(dx) > Math.abs(dy)) {
+        stateRef.current.facingCardinal = dx > 0 ? "E" : "W";
+        stateRef.current.facing = dx > 0 ? 1 : -1;
+      } else if (dy) {
+        stateRef.current.facingCardinal = dy > 0 ? "S" : "N";
       }
     };
 
     const move = (dx: number, dy: number, dt: number) => {
-      stand();
-      stateRef.current.route = [];
-      stateRef.current.onArrive = null;
-      if (dx !== 0) stateRef.current.facing = dx > 0 ? 1 : -1;
-      const speed = 185 * dt / (Math.hypot(dx, dy) || 1);
-      const X = stateRef.current.x + dx * speed;
-      const Y = stateRef.current.y + dy * speed;
-      if (free(X, stateRef.current.y)) stateRef.current.x = X;
-      if (free(stateRef.current.x, Y)) stateRef.current.y = Y;
+      const s = stateRef.current;
+      if (s.mode && s.mode.kind !== "swim") {
+        stand();
+      }
+      if (s.sitting) stand();
+      s.route = [];
+      s.onArrive = null;
+      faceMove(dx, dy);
+      const inSwim = s.mode?.kind === "swim";
+      const speed = (inSwim ? 100 : 185) * dt / (Math.hypot(dx, dy) || 1);
+      const X = s.x + dx * speed;
+      const Y = s.y + dy * speed;
+      if (inSwim) {
+        const pool = roomMap.objects.find((object) => object.id === "pool");
+        if (pool) {
+          const nxPos = Math.min(Math.max(X, pool.x + 18), pool.x + pool.w - 18);
+          const nyPos = Math.min(Math.max(Y, pool.y + 18), pool.y + pool.h - 18);
+          s.x = nxPos;
+          s.y = nyPos;
+          return;
+        }
+      }
+      if (free(X, s.y)) s.x = X;
+      if (free(s.x, Y)) s.y = Y;
     };
 
     const pointerDown = (event: PointerEvent) => {
       canvas.focus();
       const rect = canvas.getBoundingClientRect();
-      const x = (event.clientX - rect.left) * roomMap.width / rect.width;
-      const y = (event.clientY - rect.top) * roomMap.height / rect.height;
+      const scale = Math.min(rect.width / roomMap.width, rect.height / roomMap.height);
+      const drawW = roomMap.width * scale;
+      const drawH = roomMap.height * scale;
+      const offsetX = (rect.width - drawW) / 2;
+      const offsetY = (rect.height - drawH) / 2;
+      const x = (event.clientX - rect.left - offsetX) / scale;
+      const y = (event.clientY - rect.top - offsetY) / scale;
+      if (x < 0 || y < 0 || x > roomMap.width || y > roomMap.height) return;
+
+      // Luces: clic en faroles/plafones cercanos
+      const light = (roomMap.lights || []).find((item) => Math.hypot(item.x - x, item.y - y) < 22);
+      if (light && stateRef.current.night) {
+        stateRef.current.lights[light.id] = !stateRef.current.lights[light.id];
+        lightDirty = true;
+        say(`${light.label}: ${stateRef.current.lights[light.id] ? "encendida" : "apagada"}`);
+        return;
+      }
+
       const object = roomMap.objects.find((item) => (
-        item.seats?.length
-        && x >= item.x
+        x >= item.x
         && x <= item.x + item.w
         && y >= item.y
         && y <= item.y + item.h
@@ -298,22 +459,50 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         const seat = ranked[0];
         if (stateRef.current.sitting?.key === seat.key) stand();
         else sit(seat);
-      } else {
-        go(x, y);
+        return;
       }
+      if (object?.interaction) {
+        const interaction = object.interaction;
+        if (interaction.slots?.length) {
+          const slot = [...interaction.slots].sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y))[0];
+          useAction({
+            ...interaction,
+            id: slot.id,
+            label: slot.label,
+            x: slot.x,
+            y: slot.y,
+            ax: slot.ax,
+            ay: slot.ay,
+            capacity: 1,
+            slots: undefined,
+          });
+        } else {
+          useAction(interaction);
+        }
+        return;
+      }
+      go(x, y);
     };
 
     const setSpeaking = (value: boolean) => {
       stateRef.current.speaking = value;
       setHud((current) => (current.speaking === value ? current : { ...current, speaking: value }));
     };
+
     const keyDown = (event: KeyboardEvent) => {
       const key = event.key.toLowerCase();
-      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "e", " "].includes(key)) {
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright", "e", " ", "n", "f"].includes(key)) {
         event.preventDefault();
         if (key === "e" && !event.repeat) interact();
-        else if (key === " ") setSpeaking(stateRef.current.micOn);
-        else stateRef.current.keys[key] = true;
+        else if (key === " " ) setSpeaking(stateRef.current.micOn);
+        else if (key === "n" && !event.repeat) {
+          stateRef.current.night = !stateRef.current.night;
+          lightDirty = true;
+          setHud((current) => ({ ...current, night: stateRef.current.night }));
+          say(stateRef.current.night ? "Noche · clic en faroles para apagar/encender." : "Día.");
+        } else if (key === "f" && !event.repeat) {
+          void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.();
+        } else stateRef.current.keys[key] = true;
       }
     };
     const keyUp = (event: KeyboardEvent) => {
@@ -352,6 +541,26 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
     };
 
+    const drawSleep = (x: number, y: number, self: boolean, time: number) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = self ? "#6d8fde" : "#8b73c7";
+      ctx.beginPath();
+      ctx.roundRect(-18, -8, 36, 22, 8);
+      ctx.fill();
+      circle(0, -18, 11, "#d8ae98");
+      ctx.fillStyle = "#624739";
+      ctx.beginPath();
+      ctx.ellipse(0, -23, 11, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      const breath = 1 + Math.sin(time / 400) * 0.04;
+      ctx.fillStyle = "#efe6ff";
+      ctx.beginPath();
+      ctx.roundRect(-28, -2, 56, 34 * breath, 6);
+      ctx.fill();
+      ctx.restore();
+    };
+
     const drawAvatar = (
       peer: {
         x: number;
@@ -363,23 +572,34 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         name: string;
         image: string | null;
         self?: boolean;
+        modeKind?: string | null;
+        pose?: string | null;
       },
       time: number,
     ) => {
-      const body = peer.sitting ? sittingImg : standing;
-      ctx.save();
-      ctx.translate(peer.x, peer.y);
-      ctx.scale(peer.facing, 1);
-      if (body.complete && body.naturalWidth) {
-        ctx.drawImage(body, -22, -43, 44, 51);
+      if (peer.modeKind === "sleep" || peer.pose === "sleep") {
+        drawSleep(peer.x, peer.y, Boolean(peer.self), time);
       } else {
-        circle(0, -15, 13, "#b49edc");
+        const body = peer.sitting || ["bath", "toilet", "shower", "swim"].includes(peer.modeKind || "")
+          ? sittingImg
+          : standing;
+        ctx.save();
+        ctx.translate(peer.x, peer.y);
+        ctx.scale(peer.facing, 1);
+        if (peer.pose === "recline") {
+          ctx.rotate(-0.35);
+        }
+        if (body.complete && body.naturalWidth) {
+          ctx.drawImage(body, -22, -43, 44, 51);
+        } else {
+          circle(0, -15, 13, "#b49edc");
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
-      const headY = peer.sitting ? -28 : -34;
+      const headY = peer.sitting || peer.modeKind === "sleep" ? -28 : -34;
       const avatar = getAvatar(peer.image);
-      if (avatar?.complete && avatar.naturalWidth) {
+      if (avatar?.complete && avatar.naturalWidth && peer.modeKind !== "sleep") {
         ctx.save();
         ctx.beginPath();
         ctx.arc(peer.x, peer.y + headY, 14, 0, Math.PI * 2);
@@ -388,7 +608,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.drawImage(avatar, peer.x - 14, peer.y + headY - 14, 28, 28);
         ctx.restore();
         circle(peer.x, peer.y + headY, 14, "transparent", "rgba(255,255,255,.55)", 1.5);
-      } else {
+      } else if (peer.modeKind !== "sleep") {
         circle(peer.x, peer.y + headY, 14, "#7958b3", "#eee5ee");
         ctx.fillStyle = "#fff";
         ctx.font = "bold 13px system-ui";
@@ -432,12 +652,82 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       ctx.fillText(label, peer.x, peer.y + headY - 21);
     };
 
+    const rebuildLights = () => {
+      if (!lightCtx) return;
+      lightCtx.globalCompositeOperation = "source-over";
+      lightCtx.fillStyle = "#0b1224d0";
+      lightCtx.fillRect(0, 0, roomMap.width, roomMap.height);
+      lightCtx.globalCompositeOperation = "destination-out";
+      for (const light of roomMap.lights || []) {
+        if (!stateRef.current.lights[light.id]) continue;
+        lightCtx.save();
+        if (light.clip) {
+          lightCtx.beginPath();
+          lightCtx.rect(...light.clip);
+          lightCtx.clip();
+        }
+        const gradient = lightCtx.createRadialGradient(light.x, light.y, 8, light.x, light.y, light.radius);
+        gradient.addColorStop(0, "rgba(0,0,0,0.92)");
+        gradient.addColorStop(1, "rgba(0,0,0,0)");
+        lightCtx.fillStyle = gradient;
+        lightCtx.beginPath();
+        lightCtx.arc(light.x, light.y, light.radius, 0, Math.PI * 2);
+        lightCtx.fill();
+        lightCtx.restore();
+      }
+      lightDirty = false;
+    };
+
+    const drawFixtures = () => {
+      for (const light of roomMap.lights || []) {
+        const on = stateRef.current.lights[light.id];
+        if (light.type === "lantern") {
+          ctx.save();
+          ctx.translate(light.x, light.y);
+          ctx.fillStyle = "#3a2c1c";
+          ctx.fillRect(-3, -18, 6, 22);
+          ctx.fillStyle = on ? light.color : "#6b5a45";
+          ctx.beginPath();
+          ctx.arc(0, -22, 7, 0, Math.PI * 2);
+          ctx.fill();
+          if (on) {
+            ctx.globalAlpha = 0.25;
+            ctx.beginPath();
+            ctx.arc(0, -22, 18, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+          ctx.restore();
+        }
+      }
+    };
+
+    const drawEffects = (time: number) => {
+      for (const action of actions) {
+        if (!stateRef.current.toggles[action.id]) continue;
+        if (action.kind === "tv" || action.kind === "computer") {
+          ctx.fillStyle = `rgba(140, 210, 255, ${0.35 + Math.sin(time / 180) * 0.1})`;
+          ctx.fillRect(action.x - 18, action.y - 14, 36, 18);
+        } else if (action.kind === "fridge" || action.kind === "grill") {
+          ctx.fillStyle = "rgba(255, 180, 90, 0.35)";
+          ctx.beginPath();
+          ctx.arc(action.x, action.y, 16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    };
+
     let last = 0;
     let raf = 0;
     const loop = (time: number) => {
       const dt = Math.min((time - last) / 1000, 0.04) || 0;
       last = time;
       const s = stateRef.current;
+      if (s.mode?.until && time >= s.mode.until) {
+        const label = s.mode.label;
+        stand();
+        say(`${label} · listo.`);
+      }
       const dx = Number(!!(s.keys.d || s.keys.arrowright)) - Number(!!(s.keys.a || s.keys.arrowleft));
       const dy = Number(!!(s.keys.s || s.keys.arrowdown)) - Number(!!(s.keys.w || s.keys.arrowup));
       if (dx || dy) move(dx, dy, dt);
@@ -462,6 +752,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         }
       }
 
+      s.nearby = localActions().slice(0, 4);
+      publishNearby();
+
       ctx.clearRect(0, 0, roomMap.width, roomMap.height);
       if (house.complete && house.naturalWidth) {
         ctx.drawImage(house, 0, 0, roomMap.width, roomMap.height);
@@ -469,19 +762,41 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         ctx.fillStyle = "#678862";
         ctx.fillRect(0, 0, roomMap.width, roomMap.height);
       }
+
+      drawEffects(time);
+      drawFixtures();
+
       if (s.night) {
-        ctx.fillStyle = "#17223e65";
-        ctx.fillRect(0, 0, roomMap.width, roomMap.height);
+        if (lightDirty) rebuildLights();
+        ctx.drawImage(lightMask, 0, 0);
+        for (const light of roomMap.lights || []) {
+          if (!s.lights[light.id]) continue;
+          const glow = ctx.createRadialGradient(light.x, light.y, 4, light.x, light.y, light.radius * 0.45);
+          glow.addColorStop(0, `${light.color}55`);
+          glow.addColorStop(1, `${light.color}00`);
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(light.x, light.y, light.radius * 0.45, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
+
       if (s.showSeats) {
         for (const seat of seats) {
-          if (!taken(seat) && s.sitting?.key !== seat.key) {
+          if (!takenSeat(seat) && s.sitting?.key !== seat.key) {
             circle(seat.x, seat.y, 8, "#f7f0ffb0", "#69578c");
             ctx.fillStyle = "#69578c";
             ctx.font = "bold 13px system-ui";
             ctx.textAlign = "center";
             ctx.fillText("+", seat.x, seat.y + 4);
           }
+        }
+        for (const action of actions) {
+          if (takenAction(action) && s.mode?.id !== action.id) continue;
+          ctx.fillStyle = "#5f4b8b";
+          ctx.font = "bold 14px system-ui";
+          ctx.textAlign = "center";
+          ctx.fillText("◆", action.x, action.y);
         }
       }
       if (s.route.length) {
@@ -499,6 +814,13 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           peer.ry = peer.ty;
         }
       }
+
+      const modeKindFromSeat = (seatKey: string | null) => {
+        if (!seatKey) return null;
+        const action = actions.find((item) => item.id === seatKey);
+        return action?.kind || null;
+      };
+
       const actors = [
         ...s.peers.map((peer) => ({
           x: peer.rx,
@@ -510,17 +832,21 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           name: peer.displayName,
           image: peer.avatarUrl,
           self: false,
+          modeKind: modeKindFromSeat(peer.seatKey),
+          pose: seats.find((seat) => seat.key === peer.seatKey)?.pose || null,
         })),
         {
           x: s.x,
           y: s.y,
           facing: s.facing,
-          sitting: Boolean(s.sitting),
+          sitting: Boolean(s.sitting) || Boolean(s.mode && s.mode.kind !== "swim"),
           speaking: s.speaking,
           micOn: s.micOn,
           name: viewer.name,
           image: viewer.image,
           self: true,
+          modeKind: s.mode?.kind || null,
+          pose: s.sitting?.pose || (s.mode?.kind === "sleep" ? "sleep" : null),
         },
       ].sort((a, b) => a.y - b.y);
 
@@ -537,7 +863,12 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     raf = requestAnimationFrame(loop);
 
     (window as unknown as { __eyedRoomsGo?: (x: number, y: number) => void }).__eyedRoomsGo = (x, y) => go(x, y);
-    (window as unknown as { __eyedRoomsInteract?: () => void }).__eyedRoomsInteract = interact;
+    (window as unknown as { __eyedRoomsInteract?: (id?: string) => void }).__eyedRoomsInteract = interact;
+    (window as unknown as { __eyedRoomsNight?: () => void }).__eyedRoomsNight = () => {
+      stateRef.current.night = !stateRef.current.night;
+      lightDirty = true;
+      setHud((current) => ({ ...current, night: stateRef.current.night }));
+    };
 
     return () => {
       cancelAnimationFrame(raf);
@@ -546,8 +877,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       canvas.removeEventListener("keyup", keyUp);
       delete (window as unknown as { __eyedRoomsGo?: unknown }).__eyedRoomsGo;
       delete (window as unknown as { __eyedRoomsInteract?: unknown }).__eyedRoomsInteract;
+      delete (window as unknown as { __eyedRoomsNight?: unknown }).__eyedRoomsNight;
     };
-  }, [obstacles, seats, viewer.image, viewer.name]);
+  }, [obstacles, seats, actions, viewer.image, viewer.name]);
 
   useEffect(() => {
     let cancelled = false;
@@ -562,13 +894,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     const movePayload = () => {
       const s = stateRef.current;
       const zone = zoneAt(s.x, s.y);
+      const seatKey = s.sitting?.key || s.mode?.id || null;
       return {
         roomId: ROOM_ID,
         x: Math.round(s.x * 10) / 10,
         y: Math.round(s.y * 10) / 10,
         facing: s.facing,
-        sitting: Boolean(s.sitting),
-        seatKey: s.sitting?.key || null,
+        sitting: Boolean(s.sitting || (s.mode && s.mode.kind !== "swim")),
+        seatKey,
         speaking: s.speaking && s.micOn,
         micOn: s.micOn,
         zoneId: zone?.id || null,
@@ -588,20 +921,25 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       const inVoice = Boolean(data.voice?.inVoice && selfVoice);
       if (selfVoice) {
         const discordMuted = !selfVoice.micOn || selfVoice.muted || selfVoice.deafened;
-        discordMuteLock.current = discordMuted;
+        const onlySelfMute = Boolean(selfVoice.selfMuted) && !selfVoice.serverMuted && !roomsServerMute.current;
+        selfMuteLock.current = onlySelfMute;
+        if (selfVoice.serverMuted) roomsServerMute.current = true;
+        if (!selfVoice.serverMuted && !selfVoice.selfMuted) roomsServerMute.current = false;
         if (discordMuted) {
           stateRef.current.micOn = false;
           stateRef.current.speaking = false;
+        } else if (!muteBusy.current) {
+          // Si Discord ya no está muteado, alinea el anillo.
+          stateRef.current.micOn = true;
         }
       } else {
-        discordMuteLock.current = false;
+        selfMuteLock.current = false;
+        roomsServerMute.current = false;
       }
 
-      // Integra fantasmas de Discord sin pisar peers web/WS.
       let next = stateRef.current.peers.filter((peer) => !peer.voiceOnly || data.peers.some((item) => item.userId === peer.userId));
       for (const peer of data.peers) {
         if (!peer.voiceOnly) {
-          // Actualiza mute/voz de quien ya está en la casa.
           next = upsertLivePeer(next, peer);
           continue;
         }
@@ -637,10 +975,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         });
         if (!response.ok || cancelled) return;
         const data = await response.json() as PresenceResponse;
-        if (stateRef.current.wsReady) {
-          // Con WS, HTTP solo persiste; no pisa posiciones fluidas.
-          return;
-        }
+        if (stateRef.current.wsReady) return;
         let next: LivePeer[] = [];
         for (const peer of data.peers) next = upsertLivePeer(next, peer);
         stateRef.current.peers = next;
@@ -658,7 +993,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       try {
         const response = await fetch("/api/rooms/voice", { cache: "no-store" });
         if (!response.ok || cancelled) return;
-        applyVoice(await response.json() as PresenceResponse);
+        const data = await response.json() as PresenceResponse;
+        applyVoice(data);
       } catch {
         /* ignore */
       } finally {
@@ -668,12 +1004,11 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
 
     const sendMove = () => {
       if (cancelled) return;
-      const payload = { type: "rooms.move", ...movePayload() };
+      const payload = movePayload();
       if (socket && socket.readyState === WebSocket.OPEN) {
-        socket.send(JSON.stringify(payload));
-        return;
+        socket.send(JSON.stringify({ type: "move", ...payload }));
+        stateRef.current.wsReady = true;
       }
-      // Sin WS: el backup HTTP se encarga.
     };
 
     const connectWs = async () => {
@@ -689,64 +1024,60 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         const target = new URL(ticket.path, wsUrl);
         target.searchParams.set("ticket", ticket.ticket);
         socket = new WebSocket(target);
-        socket.onopen = () => {
+        socket.addEventListener("open", () => {
           stateRef.current.wsReady = true;
           sendMove();
-        };
-        socket.onmessage = (event) => {
-          let message: {
-            type?: string;
-            peers?: RoomPresencePeer[];
-            peer?: RoomPresencePeer;
-            userId?: string;
-          };
+        });
+        socket.addEventListener("message", (event) => {
           try {
-            message = JSON.parse(String(event.data));
-          } catch {
-            return;
-          }
-          if (message.type === "rooms.snapshot" && Array.isArray(message.peers)) {
-            let next: LivePeer[] = [];
-            for (const peer of message.peers) next = upsertLivePeer(next, peer);
-            // Conserva fantasmas Discord.
-            for (const peer of stateRef.current.peers) {
-              if (peer.voiceOnly && !next.some((item) => item.userId === peer.userId)) {
-                next = upsertLivePeer(next, peer);
+            const message = JSON.parse(String(event.data)) as {
+              type?: string;
+              peers?: RoomPresencePeer[];
+              peer?: RoomPresencePeer;
+              userId?: string;
+            };
+            if (message.type === "peers" && Array.isArray(message.peers)) {
+              let next: LivePeer[] = [];
+              for (const peer of message.peers) next = upsertLivePeer(next, peer);
+              // Conserva fantasmas voice-only
+              for (const peer of stateRef.current.peers) {
+                if (peer.voiceOnly && !next.some((item) => item.userId === peer.userId)) {
+                  next = upsertLivePeer(next, peer);
+                }
               }
+              stateRef.current.peers = next;
+              publishUiPeers();
+            } else if (message.type === "move" && message.peer) {
+              stateRef.current.peers = upsertLivePeer(stateRef.current.peers, message.peer);
+              publishUiPeers();
+            } else if (message.type === "leave" && message.userId) {
+              stateRef.current.peers = stateRef.current.peers.filter((peer) => peer.userId !== message.userId);
+              publishUiPeers();
             }
-            stateRef.current.peers = next;
-            publishUiPeers();
+          } catch {
+            /* ignore */
           }
-          if (message.type === "rooms.peer" && message.peer) {
-            stateRef.current.peers = upsertLivePeer(stateRef.current.peers, message.peer);
-            publishUiPeers();
-          }
-          if (message.type === "rooms.leave" && message.userId) {
-            stateRef.current.peers = stateRef.current.peers.filter((peer) => peer.userId !== message.userId || peer.voiceOnly);
-            publishUiPeers();
-          }
-        };
-        socket.onclose = () => {
+        });
+        socket.addEventListener("close", () => {
           stateRef.current.wsReady = false;
           if (!cancelled) retryTimer = window.setTimeout(() => void connectWs(), 2000);
-        };
-        socket.onerror = () => socket?.close();
+        });
       } catch {
         stateRef.current.wsReady = false;
-        if (!cancelled) retryTimer = window.setTimeout(() => void connectWs(), 4000);
+        if (!cancelled) retryTimer = window.setTimeout(() => void connectWs(), 3000);
       }
     };
 
+    void connectWs();
     void syncHttp();
     void syncVoice();
-    void connectWs();
     moveTimer = window.setInterval(sendMove, POS_SYNC_MS);
     httpTimer = window.setInterval(() => void syncHttp(), HTTP_BACKUP_MS);
     voiceTimer = window.setInterval(() => void syncVoice(), VOICE_SYNC_MS);
 
     const leave = () => {
       try { socket?.close(); } catch { /* ignore */ }
-      void fetch(`/api/rooms/presence?roomId=${encodeURIComponent(ROOM_ID)}`, {
+      void fetch("/api/rooms/presence", {
         method: "DELETE",
         keepalive: true,
       });
@@ -764,26 +1095,88 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     };
   }, [viewer.image, viewer.name, wsUrl]);
 
-  function toggle(key: "night" | "showSeats" | "micOn") {
+  async function toggleMic() {
     const s = stateRef.current;
-    if (key === "micOn" && discordMuteLock.current && !s.micOn) {
+    if (muteBusy.current) return;
+
+    if (selfMuteLock.current && !s.micOn) {
       setHud((current) => ({
         ...current,
-        status: "Sigues muteado en Discord · desactiva el mute allí para encender el anillo.",
+        status: "Estás muteado a mano en Discord · desactiva el mute allí para hablar.",
       }));
       return;
     }
-    s[key] = !s[key];
-    if (key === "micOn" && !s.micOn) s.speaking = false;
+
+    const next = !s.micOn;
+    // Optimista en anillo
+    s.micOn = next;
+    if (!next) s.speaking = false;
     setHud((current) => ({
       ...current,
-      night: s.night,
+      micOn: next,
+      speaking: false,
+      muteBusy: true,
+      status: next
+        ? "Activando micrófono en Discord…"
+        : "Silenciando en Discord…",
+    }));
+
+    muteBusy.current = true;
+    try {
+      const response = await fetch("/api/rooms/mute", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ muted: !next }),
+      });
+      const data = await response.json().catch(() => ({})) as {
+        error?: string;
+        muted?: boolean;
+        serverMuted?: boolean;
+      };
+      if (!response.ok) {
+        // Revertir anillo si Discord falló
+        s.micOn = !next;
+        setHud((current) => ({
+          ...current,
+          micOn: s.micOn,
+          muteBusy: false,
+          status: data.error || "No se pudo aplicar el mute en Discord.",
+        }));
+        return;
+      }
+      roomsServerMute.current = Boolean(data.serverMuted ?? !next);
+      setHud((current) => ({
+        ...current,
+        micOn: next,
+        muteBusy: false,
+        status: next
+          ? "Micrófono activado en Discord · Espacio = anillo hablando."
+          : "Silenciado en Discord · nadie te oye en el canal.",
+      }));
+    } catch {
+      s.micOn = !next;
+      setHud((current) => ({
+        ...current,
+        micOn: s.micOn,
+        muteBusy: false,
+        status: "No se pudo contactar Discord para silenciar.",
+      }));
+    } finally {
+      muteBusy.current = false;
+      setHud((current) => ({ ...current, muteBusy: false }));
+    }
+  }
+
+  function toggle(key: "night" | "showSeats") {
+    const s = stateRef.current;
+    if (key === "night") {
+      (window as unknown as { __eyedRoomsNight?: () => void }).__eyedRoomsNight?.();
+      return;
+    }
+    s[key] = !s[key];
+    setHud((current) => ({
+      ...current,
       showSeats: s.showSeats,
-      micOn: s.micOn,
-      speaking: s.speaking && s.micOn,
-      status: key === "micOn"
-        ? (s.micOn ? "Micrófono activado · el anillo se enciende al hablar (Espacio)." : "Te silenciaste · anillo apagado para los demás.")
-        : current.status,
     }));
   }
 
@@ -799,6 +1192,21 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     (window as unknown as { __eyedRoomsMuted?: Record<string, boolean> }).__eyedRoomsMuted = mutedPeers;
   }, [mutedPeers]);
 
+  useEffect(() => {
+    (window as unknown as { __eyedRoomsFullscreen?: () => Promise<void> }).__eyedRoomsFullscreen = async () => {
+      const stage = stageRef.current;
+      if (!stage) return;
+      if (document.fullscreenElement === stage) {
+        await document.exitFullscreen().catch(() => undefined);
+        return;
+      }
+      await stage.requestFullscreen?.().catch(() => undefined);
+    };
+    return () => {
+      delete (window as unknown as { __eyedRoomsFullscreen?: unknown }).__eyedRoomsFullscreen;
+    };
+  }, []);
+
   function goZone(zoneId: string) {
     const target = ROOM_DESTINATIONS[zoneId];
     if (!target) return;
@@ -808,7 +1216,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
 
   return (
     <div className="rooms-layout">
-      <section className="rooms-stage panel">
+      <section className="rooms-stage panel" ref={stageRef}>
         {hud.inVoice ? (
           <div className="rooms-voice-banner">
             <PhoneCall size={16} />
@@ -824,7 +1232,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             <Headphones size={16} />
             <div>
               <strong>No estás en una llamada de Discord</strong>
-              <span>Entra a un canal de voz y aquí aparecerás con el resto del canal</span>
+              <span>Entra a un canal de voz para silenciarte de verdad desde Rooms y ver al resto</span>
             </div>
           </div>
         )}
@@ -835,7 +1243,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           width={roomMap.width}
           height={roomMap.height}
           tabIndex={0}
-          aria-label="Casa virtual Eyed Rooms"
+          aria-label="Casa virtual Eyed Rooms V4"
         />
         <div className="rooms-bar">
           <div>
@@ -849,9 +1257,10 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
             <button
               type="button"
               className={hud.micOn ? "active rooms-mic-btn" : "rooms-mic-btn muted"}
-              onClick={() => toggle("micOn")}
+              onClick={() => void toggleMic()}
+              disabled={hud.muteBusy}
               aria-pressed={!hud.micOn}
-              title={hud.micOn ? "Silenciar (anillo apagado)" : "Activar micrófono visual"}
+              title={hud.micOn ? "Silenciar en Discord" : "Activar micrófono en Discord"}
             >
               {hud.micOn ? <Mic size={15} /> : <MicOff size={15} />}
               {hud.micOn ? "Silenciar" : "Activar mic"}
@@ -864,6 +1273,10 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               <Sofa size={15} />
               Asientos
             </button>
+            <button type="button" onClick={() => void (window as unknown as { __eyedRoomsFullscreen?: () => void }).__eyedRoomsFullscreen?.()}>
+              <Maximize2 size={15} />
+              Pantalla
+            </button>
           </div>
         </div>
       </section>
@@ -873,23 +1286,24 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
           <div className="heading">Llamada Discord</div>
           <p className="rooms-hint">
             {hud.inVoice
-              ? `Detectado: estás en #${hud.channelName}. Quienes compartan ese canal salen en el mapa.`
-              : "El audio real va por Discord. Entra a un canal de voz para que Rooms te detecte a ti y a los demás."}
+              ? `Detectado: estás en #${hud.channelName}. Silenciar aquí mutea de verdad en Discord.`
+              : "Entra a un canal de voz: el botón Silenciar aplicará mute de servidor en Discord."}
           </p>
           <div className="rooms-call-controls">
             <button
               type="button"
               className={hud.micOn ? "rooms-call-mic" : "rooms-call-mic is-muted"}
-              onClick={() => toggle("micOn")}
+              onClick={() => void toggleMic()}
+              disabled={hud.muteBusy}
             >
               {hud.micOn ? <Mic size={18} /> : <MicOff size={18} />}
-              <span>{hud.micOn ? "Silenciar anillo" : "Activar anillo"}</span>
+              <span>{hud.micOn ? "Silenciar en Discord" : "Activar mic Discord"}</span>
               <small>
-                {discordMuteLock.current
-                  ? "Muteado en Discord"
+                {selfMuteLock.current
+                  ? "Muteado a mano en Discord"
                   : hud.micOn
-                    ? "Espacio = hablando"
-                    : "Anillo apagado para todos"}
+                    ? "Afecta el canal de voz"
+                    : "Mute de servidor activo"}
               </small>
             </button>
             {discordVoiceUrl ? (
@@ -917,8 +1331,22 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               </button>
             ))}
           </div>
+          {hud.nearby.length ? (
+            <div className="rooms-nearby">
+              <div className="rooms-nearby-title">Cerca de ti</div>
+              {hud.nearby.map((action) => (
+                <button
+                  key={action.id}
+                  type="button"
+                  onClick={() => (window as unknown as { __eyedRoomsInteract?: (id?: string) => void }).__eyedRoomsInteract?.(action.id)}
+                >
+                  {action.label}
+                </button>
+              ))}
+            </div>
+          ) : null}
           <p className="rooms-hint">
-            WASD / flechas · clic en el suelo · clic en un asiento · E para sentarte o levantarte · mantén Espacio para encender el anillo.
+            WASD · clic · E interactuar · N noche · F pantalla completa · ◆ objetos · + asientos · cama doble con dos plazas.
           </p>
         </div>
 
@@ -941,8 +1369,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
               <button
                 type="button"
                 className={`rooms-peer-mute ${hud.micOn ? "" : "active"}`}
-                onClick={() => toggle("micOn")}
-                aria-label={hud.micOn ? "Silenciarte" : "Activar mic"}
+                onClick={() => void toggleMic()}
+                aria-label={hud.micOn ? "Silenciarte en Discord" : "Activar mic en Discord"}
               >
                 {hud.micOn ? <Mic size={14} /> : <MicOff size={14} />}
               </button>
