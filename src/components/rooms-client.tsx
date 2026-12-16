@@ -110,6 +110,42 @@ const HTTP_BACKUP_MS = 3500;
 const VOICE_SYNC_MS = 2200;
 /** Grace para no sacar gente del mapa/conteo si Discord omite ticks. */
 const VOICE_GRACE_MS = 20000;
+const ROOM_SAVE_KEY = `eyed-rooms-last:${ROOM_ID}`;
+
+type SavedRoomPose = {
+  x: number;
+  y: number;
+  facing: 1 | -1;
+  facingCardinal: RoomFacing;
+  seatKey: string | null;
+  modeId: string | null;
+  modeKind: string | null;
+  savedAt: number;
+};
+
+function readSavedRoomPose(): SavedRoomPose | null {
+  try {
+    const raw = window.localStorage.getItem(ROOM_SAVE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as SavedRoomPose;
+    if (!Number.isFinite(parsed.x) || !Number.isFinite(parsed.y)) return null;
+    // Evitar rehidratar poses de agua dentro del sólido (Dan/bañera).
+    if (parsed.modeKind && ["bath", "swim"].includes(parsed.modeKind)) {
+      return { ...parsed, seatKey: null, modeId: null, modeKind: null };
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeSavedRoomPose(pose: Omit<SavedRoomPose, "savedAt">) {
+  try {
+    window.localStorage.setItem(ROOM_SAVE_KEY, JSON.stringify({ ...pose, savedAt: Date.now() }));
+  } catch {
+    /* ignore */
+  }
+}
 
 type VoiceStickyEntry = {
   userId: string;
@@ -273,11 +309,16 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const layoutRef = useRef<HTMLDivElement>(null);
   const [openMenu, setOpenMenu] = useState<null | "zones" | "people">(null);
+  const savedPoseRef = useRef<SavedRoomPose | null>(null);
+  if (savedPoseRef.current === null && typeof window !== "undefined") {
+    savedPoseRef.current = readSavedRoomPose();
+  }
+  const boot = savedPoseRef.current;
   const stateRef = useRef({
-    x: roomMap.spawn.x,
-    y: roomMap.spawn.y,
-    facing: 1 as 1 | -1,
-    facingCardinal: "S" as RoomFacing,
+    x: boot?.x ?? roomMap.spawn.x,
+    y: boot?.y ?? roomMap.spawn.y,
+    facing: (boot?.facing === -1 ? -1 : 1) as 1 | -1,
+    facingCardinal: (boot?.facingCardinal || "S") as RoomFacing,
     sitting: null as LocalSeat | null,
     mode: null as ActionMode | null,
     route: [] as Array<{ x: number; y: number }>,
@@ -343,6 +384,26 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     () => [...roomMap.walls, ...roomMap.objects.filter((object) => object.solid)],
     [],
   );
+
+  // Restaura asiento/pose guardados (tumbona, silla…) tras recargar.
+  useEffect(() => {
+    const saved = savedPoseRef.current;
+    if (!saved?.seatKey) return;
+    const seat = seats.find((item) => item.key === saved.seatKey);
+    if (!seat) return;
+    stateRef.current.sitting = seat;
+    stateRef.current.x = seat.x;
+    stateRef.current.y = seat.y;
+    if (seat.facing) {
+      stateRef.current.facingCardinal = seat.facing;
+      stateRef.current.facing = facingToMirror(seat.facing);
+    }
+    const zone = zoneAt(seat.x, seat.y);
+    if (zone) {
+      stateRef.current.zoneName = zone.name;
+      setHud((current) => ({ ...current, zoneName: zone.name, status: `Seguiste en: ${seat.label}` }));
+    }
+  }, [seats]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -887,6 +948,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
 
       const seated = peer.sitting || ["bath", "swim", "toilet", "shower", "sleep"].includes(peer.modeKind || "");
+      const recline = peer.pose === "recline";
       const inWater = peer.modeKind === "swim" || peer.modeKind === "bath";
       // En agua el cuerpo base se ve diminuto frente a la piscina/bañera: dibujar más grande.
       const bodyScale = inWater ? 1.45 : 1;
@@ -902,19 +964,19 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         facing: facingOf(peer),
         seated,
         walking: Boolean(peer.walking),
-        recline: peer.pose === "recline",
+        recline,
         self: Boolean(peer.self),
         color: peer.self ? "#7254b1" : "#80b5d9",
         time,
       });
       if (bodyScale !== 1) ctx.restore();
 
-      // Foto Discord centrada en la cabeza (mismo centro que el anillo).
-      const headCx = peer.x;
-      const headCy = peer.y - 24 * bodyScale;
-      const headR = 12 * bodyScale;
+      // Cabeza: de pie arriba; acostado (tumbona) a la izquierda del torso (ver drawDirectionalAvatar).
+      const headCx = recline ? peer.x - 18 : peer.x;
+      const headCy = recline ? peer.y : peer.y - 24 * bodyScale;
+      const headR = recline ? 10 : 12 * bodyScale;
       const avatar = getAvatar(peer.image);
-      if (avatar?.complete && avatar.naturalWidth && peer.pose !== "recline") {
+      if (avatar?.complete && avatar.naturalWidth) {
         ctx.save();
         ctx.beginPath();
         ctx.arc(headCx, headCy, headR, 0, Math.PI * 2);
@@ -934,13 +996,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       const label = peer.self ? `${peer.name} · tú` : peer.name;
       ctx.font = "bold 12px system-ui";
       const width = ctx.measureText(label).width + 12;
+      const labelY = headCy - headR - 22;
       ctx.fillStyle = "#231c32e8";
       ctx.beginPath();
-      ctx.roundRect(peer.x - width / 2, headCy - headR - 22, width, 17, 6);
+      ctx.roundRect(headCx - width / 2, labelY, width, 17, 6);
       ctx.fill();
       ctx.fillStyle = "#fff";
       ctx.textAlign = "center";
-      ctx.fillText(label, peer.x, headCy - headR - 10);
+      ctx.fillText(label, headCx, labelY + 12);
 
       // Anillo de mic solo para ti (no en peers de otras personas).
       if (peer.self) {
@@ -1655,7 +1718,21 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
     httpTimer = window.setInterval(() => void syncHttp(), HTTP_BACKUP_MS);
     voiceTimer = window.setInterval(() => void syncVoice(), VOICE_SYNC_MS);
 
+    const persistSelf = () => {
+      const s = stateRef.current;
+      writeSavedRoomPose({
+        x: Math.round(s.x * 10) / 10,
+        y: Math.round(s.y * 10) / 10,
+        facing: s.facing,
+        facingCardinal: s.facingCardinal,
+        seatKey: s.sitting?.key || null,
+        modeId: s.mode?.id || null,
+        modeKind: s.mode?.kind || null,
+      });
+    };
+
     const leave = () => {
+      persistSelf();
       try { socket?.close(); } catch { /* ignore */ }
       void fetch("/api/rooms/presence", {
         method: "DELETE",
@@ -1663,12 +1740,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       });
     };
     window.addEventListener("pagehide", leave);
+    const saveTimer = window.setInterval(persistSelf, 4000);
 
     return () => {
       cancelled = true;
       window.clearInterval(moveTimer);
       window.clearInterval(httpTimer);
       window.clearInterval(voiceTimer);
+      window.clearInterval(saveTimer);
       window.clearTimeout(retryTimer);
       window.removeEventListener("pagehide", leave);
       delete (window as unknown as { __eyedRoomsFlush?: unknown }).__eyedRoomsFlush;
