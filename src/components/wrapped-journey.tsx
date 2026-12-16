@@ -20,17 +20,7 @@ import {
 import type { CommunityWrapped } from "@/lib/types";
 
 const SCENE_MS = 8000;
-const LABELS = [
-  "Portada",
-  "Mensajes",
-  "Voz",
-  "Miembros",
-  "Juegos",
-  "Crecimiento",
-  "Logros",
-  "Cierre",
-  "Resumen",
-] as const;
+const SCENE_COUNT = 9;
 
 type Props = {
   wrapped: CommunityWrapped;
@@ -74,10 +64,10 @@ export function WrappedJourney({ wrapped }: Props) {
   const [musicOn, setMusicOn] = useState(false);
   const [mobile, setMobile] = useState(false);
   const [status, setStatus] = useState("");
+  const [audioReady, setAudioReady] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number>(0);
   const stageRef = useRef<HTMLElement | null>(null);
-  const summaryRef = useRef<HTMLElement | null>(null);
 
   const scenes = useMemo(() => {
     const membersCopy = story?.featuredMembers?.length
@@ -86,9 +76,10 @@ export function WrappedJourney({ wrapped }: Props) {
         .map((member) => `#${member.rank} ${member.displayName}`)
         .join(" · ")
       : "Los miembros más activos del año aparecerán aquí.";
-    const gamesCopy = story?.favoriteGame
-      ? `${story.favoriteGame} lidera lo que se juega en la comunidad.`
-      : "Los juegos del servidor se miden con roles y partidas EyedBot del año.";
+    const gamesCopy = story?.gamesCopy
+      || (story?.favoriteGame
+        ? `${story.favoriteGame} destaca entre los juegos de este año.`
+        : "Los juegos del servidor se miden con roles y partidas EyedBot del año.");
     return [
       {
         title: "Tu año en EyedComun",
@@ -108,7 +99,7 @@ export function WrappedJourney({ wrapped }: Props) {
         text: membersCopy,
       },
       {
-        title: "Tus juegos favoritos",
+        title: "Juegos del año",
         text: gamesCopy,
       },
       {
@@ -128,6 +119,10 @@ export function WrappedJourney({ wrapped }: Props) {
     ];
   }, [story, wrapped, voiceHours]);
 
+  const games = story?.games || [];
+  const yourGames = games.filter((game) => game.mine);
+  const communityGames = games.filter((game) => !game.mine).slice(0, 4);
+
   useEffect(() => {
     const media = window.matchMedia("(max-width: 720px)");
     const sync = () => setMobile(media.matches);
@@ -140,21 +135,44 @@ export function WrappedJourney({ wrapped }: Props) {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "ArrowRight") setIndex((current) => Math.min(LABELS.length - 1, current + 1));
+      if (event.key === "ArrowRight") setIndex((current) => Math.min(SCENE_COUNT - 1, current + 1));
       if (event.key === "ArrowLeft") setIndex((current) => Math.max(0, current - 1));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  // Precarga solo la siguiente escena (no todas).
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const next = Math.min(index + 1, 7);
+    if (next === index && index !== 8) return;
+    const href = index === 7 || index === 8
+      ? `/wrapped/animaciones/svg/08_cierre_${mobile ? "mobile" : "desktop"}.svg`
+      : sceneAsset(next, mobile);
+    const link = document.createElement("link");
+    link.rel = "prefetch";
+    link.as = "image";
+    link.href = href;
+    document.head.appendChild(link);
+    return () => {
+      link.remove();
+    };
+  }, [index, mobile]);
+
   function go(next: number) {
-    setIndex(Math.max(0, Math.min(LABELS.length - 1, next)));
+    setIndex(Math.max(0, Math.min(SCENE_COUNT - 1, next)));
   }
 
   async function ensureMusic() {
     const audio = audioRef.current;
     if (!audio) return;
     try {
+      if (!audioReady) {
+        audio.preload = "auto";
+        audio.load();
+        setAudioReady(true);
+      }
       await audio.play();
       setMusicOn(true);
     } catch {
@@ -291,19 +309,18 @@ export function WrappedJourney({ wrapped }: Props) {
 
   const onSummary = index === 8;
   const scene = scenes[Math.min(index, 7)];
-  const games = story?.games || [];
+  const bgSrc = onSummary
+    ? `/wrapped/animaciones/svg/08_cierre_${mobile ? "mobile" : "desktop"}.svg`
+    : sceneAsset(index, mobile);
 
   return (
     <div className="wrapped-journey" ref={stageRef as never}>
       <audio
         ref={audioRef}
         loop
-        preload="metadata"
+        preload="none"
         src="/wrapped/audio/EyedComun_Wrapped_2026_Afterglow.ogg"
-      >
-        <source src="/wrapped/audio/EyedComun_Wrapped_2026_Afterglow.ogg" type="audio/ogg" />
-        <source src="/wrapped/audio/EyedComun_Wrapped_2026_Afterglow.mp3" type="audio/mpeg" />
-      </audio>
+      />
 
       <header className="wj-top">
         <div>
@@ -322,8 +339,8 @@ export function WrappedJourney({ wrapped }: Props) {
       </header>
 
       <div className="wj-track" aria-hidden>
-        {LABELS.map((label, i) => (
-          <i key={label} className={i <= index ? "active" : ""} />
+        {Array.from({ length: SCENE_COUNT }, (_, i) => (
+          <i key={i} className={i <= index ? "active" : ""} />
         ))}
       </div>
 
@@ -333,8 +350,10 @@ export function WrappedJourney({ wrapped }: Props) {
           <img
             key={`${index}-${mobile ? "m" : "d"}`}
             className="wj-bg"
-            src={sceneAsset(index, mobile)}
+            src={bgSrc}
             alt=""
+            decoding="async"
+            fetchPriority="high"
           />
           <div key={`copy-${index}`} className="wj-copy reveal">
             <span className="wj-kicker">
@@ -363,24 +382,54 @@ export function WrappedJourney({ wrapped }: Props) {
             ) : null}
             {index === 4 ? (
               games.length ? (
-                <ul className="wj-game-grid">
-                  {games.slice(0, 4).map((game) => (
-                    <li key={game.key || game.name} className={game.mine ? "mine" : ""}>
-                      <div className="wj-game-icon">
-                        {game.icon ? (
-                          // eslint-disable-next-line @next/next/no-img-element
-                          <img src={game.icon} alt="" />
-                        ) : (
-                          <Gamepad2 size={22} />
-                        )}
-                      </div>
-                      <div className="wj-game-meta">
-                        <strong>{game.name}</strong>
-                        <small>{gameMetric(game)}</small>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
+                <div className="wj-games-stack">
+                  {yourGames.length ? (
+                    <div className="wj-games-block">
+                      <span className="wj-games-label">Tú</span>
+                      <ul className="wj-game-grid">
+                        {yourGames.slice(0, 3).map((game) => (
+                          <li key={game.key || game.name} className="mine">
+                            <div className="wj-game-icon">
+                              {game.icon ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={game.icon} alt="" loading="lazy" decoding="async" />
+                              ) : (
+                                <Gamepad2 size={22} />
+                              )}
+                            </div>
+                            <div className="wj-game-meta">
+                              <strong>{game.name}</strong>
+                              <small>{gameMetric(game)}</small>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {communityGames.length ? (
+                    <div className="wj-games-block">
+                      <span className="wj-games-label">Servidor</span>
+                      <ul className="wj-game-grid">
+                        {communityGames.map((game) => (
+                          <li key={game.key || game.name}>
+                            <div className="wj-game-icon">
+                              {game.icon ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img src={game.icon} alt="" loading="lazy" decoding="async" />
+                              ) : (
+                                <Gamepad2 size={22} />
+                              )}
+                            </div>
+                            <div className="wj-game-meta">
+                              <strong>{game.name}</strong>
+                              <small>{gameMetric(game)}</small>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
               ) : (
                 <p className="wj-empty-note">Aún no hay roles de juegos o partidas EyedBot registradas este año.</p>
               )
@@ -402,12 +451,14 @@ export function WrappedJourney({ wrapped }: Props) {
           </div>
         </section>
       ) : (
-        <section className={`wj-stage wj-summary-stage ${mobile ? "mobile" : ""}`} ref={summaryRef as never}>
+        <section className={`wj-stage wj-summary-stage ${mobile ? "mobile" : ""}`}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             className="wj-bg"
-            src={`/wrapped/animaciones/svg/08_cierre_${mobile ? "mobile" : "desktop"}.svg`}
+            src={bgSrc}
             alt=""
+            decoding="async"
+            fetchPriority="high"
           />
           <div className="wj-summary-svg reveal">
             <span className="wj-kicker">EYEDCOMUN · 09 / 09</span>
@@ -469,19 +520,6 @@ export function WrappedJourney({ wrapped }: Props) {
           <ChevronRight size={18} />
         </button>
       </div>
-
-      <nav className="wj-tabs" aria-label="Escenas del Wrapped">
-        {LABELS.map((label, i) => (
-          <button
-            key={label}
-            type="button"
-            aria-current={i === index}
-            onClick={() => go(i)}
-          >
-            {label}
-          </button>
-        ))}
-      </nav>
     </div>
   );
 }

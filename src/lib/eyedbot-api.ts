@@ -167,8 +167,11 @@ const partySchema: z.ZodType<CommunityParty> = z.object({
   isParticipant: z.boolean(), createdAt: iso, updatedAt: iso, completedAt: nullableIso,
 });
 const wrappedStorySchema = z.object({
+  mode: z.enum(["combined", "personal"]).optional(),
   messages: z.object({
     value: nonNegative,
+    serverValue: nonNegative.optional(),
+    sharePct: z.number().nullable().optional(),
     perActiveDay: nonNegative,
     favoriteDay: z.string().date().nullable(),
     copy: z.string(),
@@ -176,6 +179,9 @@ const wrappedStorySchema = z.object({
   voice: z.object({
     hours: z.number().nonnegative(),
     seconds: nonNegative,
+    serverHours: z.number().nonnegative().optional(),
+    serverSeconds: nonNegative.optional(),
+    sharePct: z.number().nullable().optional(),
     copy: z.string(),
   }),
   featuredMembers: z.array(z.object({
@@ -195,6 +201,7 @@ const wrappedStorySchema = z.object({
     mine: z.boolean().optional(),
     source: z.string().optional(),
   })),
+  gamesCopy: z.string().optional(),
   favoriteGame: z.string().nullable(),
   growth: z.object({
     memberCount: nonNegative,
@@ -208,6 +215,9 @@ const wrappedStorySchema = z.object({
       voiceSeconds: nonNegative,
       activeMembers: nonNegative,
     })),
+    yourActiveDays: nonNegative.optional(),
+    yourXpEarned: nonNegative.optional(),
+    yourRank: z.number().int().positive().nullable().optional(),
     copy: z.string(),
   }),
   achievements: z.array(z.object({
@@ -217,6 +227,16 @@ const wrappedStorySchema = z.object({
     unlockedAt: nullableIso,
   })),
   achievementsCopy: z.string(),
+  summary: z.object({
+    yourMessages: nonNegative,
+    serverMessages: nonNegative,
+    yourVoiceHours: z.number().nonnegative(),
+    serverVoiceHours: z.number().nonnegative(),
+    favoriteGame: z.string().nullable(),
+    yourRank: z.number().int().positive().nullable(),
+    yourLevel: nonNegative,
+    activeMembers: nonNegative,
+  }).optional(),
   closing: z.string(),
 });
 const wrappedSchema = z.object({
@@ -270,6 +290,8 @@ const settingsResponseSchema = z.object({
   ...requestMetadata,
 });
 const settingsCache = new Map<string, { value: z.infer<typeof settingsResponseSchema>; expiresAt: number }>();
+const wrappedCache = new Map<string, { value: CommunityWrapped; expiresAt: number }>();
+const WRAPPED_CACHE_TTL_MS = 45_000;
 const shopProductSchema = z.object({
   id: z.string().uuid(),
   type: z.enum(["character", "role", "item"]),
@@ -474,12 +496,21 @@ export function getCommunityServer(userId: string) {
   return eyedBotRequest<CommunityServer>("/api/community/server", { userId, schema: serverSchema });
 }
 
-export function getCommunityWrapped(userId: string, year: number) {
+export async function getCommunityWrapped(userId: string, year: number) {
   const safeYear = Math.max(2020, Math.min(new Date().getUTCFullYear(), Math.trunc(year)));
-  return eyedBotRequest<CommunityWrapped>(
+  const cacheKey = `${userId}:${safeYear}`;
+  const cached = wrappedCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const value = await eyedBotRequest<CommunityWrapped>(
     `/api/community/wrapped/${userPath(userId)}/${safeYear}`,
     { userId, schema: wrappedSchema },
   );
+  wrappedCache.set(cacheKey, { value, expiresAt: Date.now() + WRAPPED_CACHE_TTL_MS });
+  if (wrappedCache.size > 64) {
+    const oldest = wrappedCache.keys().next().value;
+    if (oldest) wrappedCache.delete(oldest);
+  }
+  return value;
 }
 
 const communityVoiceMemberSchema = z.object({

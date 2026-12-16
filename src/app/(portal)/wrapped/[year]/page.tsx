@@ -46,17 +46,29 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
     );
   }
 
+  const dailyRange = wrapped.dataFrom && wrapped.dataTo
+    ? `${wrapped.dataFrom} — ${wrapped.dataTo}`
+    : null;
+  const trackingNote = wrapped.trackingStartedAt
+    ? `El tracking diario empezó el ${wrapped.trackingStartedAt.slice(0, 10)}`
+    : "El tracking diario aún es parcial";
+  const lifetimeNote = wrapped.lifetime
+    ? ` · Historial EyedBot: ${wrapped.lifetime.messages.toLocaleString("es")} mensajes · nivel ${wrapped.lifetime.level}`
+    : "";
+
   return (
     <div className="wrapped wrapped-v2">
       <WrappedJourney wrapped={wrapped} />
-      {!wrapped.finalized && (
-        <div className="history-notice wrapped-live-note">
-          <CalendarDays size={17} />
-          Cobertura en vivo
-          {wrapped.dataFrom && wrapped.dataTo ? ` · ${wrapped.dataFrom} — ${wrapped.dataTo}` : ""}
-          · {wrapped.timezone}
-        </div>
-      )}
+      <div className="history-notice wrapped-live-note">
+        <CalendarDays size={17} />
+        {wrapped.finalized ? "Cobertura anual" : "Cobertura en vivo"}
+        {dailyRange ? ` · actividad diaria ${dailyRange}` : ""}
+        {" · "}
+        {trackingNote}
+        {lifetimeNote}
+        {" · "}
+        {wrapped.timezone}
+      </div>
       {year > 2020 ? (
         <p className="wrapped-prev-link">
           <Link href={`/wrapped/${year - 1}`}>Ver Wrapped {year - 1}</Link>

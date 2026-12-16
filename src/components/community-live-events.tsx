@@ -41,8 +41,9 @@ export function CommunityLiveEvents() {
       if (type.startsWith("party.")) return pathname.startsWith("/party");
       if (type.startsWith("challenge.")) return pathname.startsWith("/challenges") || pathname === "/dashboard";
       if (type === "achievement.unlocked") return pathname.startsWith("/achievements") || pathname === "/dashboard";
-      if (type === "activity.invalidated") return ["/activity", "/dashboard", "/wrapped"].some((path) => pathname.startsWith(path));
-      if (type === "ranking.invalidated") return ["/ranking", "/dashboard", "/lobby", "/members", "/wrapped"].some((path) => pathname.startsWith(path));
+      // Wrapped no se refresca con activity/ranking: regenerar el año completo es caro.
+      if (type === "activity.invalidated") return ["/activity", "/dashboard"].some((path) => pathname.startsWith(path));
+      if (type === "ranking.invalidated") return ["/ranking", "/dashboard", "/lobby", "/members"].some((path) => pathname.startsWith(path));
       if (type === "presence.changed") return ["/lobby", "/server", "/members"].some((path) => pathname.startsWith(path));
       if (type.startsWith("shop.")) return pathname.startsWith("/shop") || pathname === "/dashboard";
       return false;

@@ -282,8 +282,11 @@ export type CommunityServer = {
 };
 
 export type CommunityWrappedStory = {
+  mode?: "combined" | "personal";
   messages: {
     value: number;
+    serverValue?: number;
+    sharePct?: number | null;
     perActiveDay: number;
     favoriteDay: string | null;
     copy: string;
@@ -291,6 +294,9 @@ export type CommunityWrappedStory = {
   voice: {
     hours: number;
     seconds: number;
+    serverHours?: number;
+    serverSeconds?: number;
+    sharePct?: number | null;
     copy: string;
   };
   featuredMembers: Array<{
@@ -310,6 +316,7 @@ export type CommunityWrappedStory = {
     mine?: boolean;
     source?: string;
   }>;
+  gamesCopy?: string;
   favoriteGame: string | null;
   growth: {
     memberCount: number;
@@ -323,6 +330,9 @@ export type CommunityWrappedStory = {
       voiceSeconds: number;
       activeMembers: number;
     }>;
+    yourActiveDays?: number;
+    yourXpEarned?: number;
+    yourRank?: number | null;
     copy: string;
   };
   achievements: Array<{
@@ -332,6 +342,16 @@ export type CommunityWrappedStory = {
     unlockedAt: string | null;
   }>;
   achievementsCopy: string;
+  summary?: {
+    yourMessages: number;
+    serverMessages: number;
+    yourVoiceHours: number;
+    serverVoiceHours: number;
+    favoriteGame: string | null;
+    yourRank: number | null;
+    yourLevel: number;
+    activeMembers: number;
+  };
   closing: string;
 };
 
