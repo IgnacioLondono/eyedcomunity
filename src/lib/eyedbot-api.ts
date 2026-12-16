@@ -242,6 +242,11 @@ const wrappedStorySchema = z.object({
 const wrappedSchema = z.object({
   year: z.number().int().min(2020), ...trackingMetadata, generatedAt: iso, finalized: z.boolean(),
   schemaVersion: z.number().int().positive(), user: userSchema,
+  guild: z.object({
+    id: snowflake,
+    name: z.string(),
+    iconUrl: nullableHttpUrl,
+  }).optional(),
   stats: z.object({
     messages: nonNegative, voiceSeconds: nonNegative, voiceMinutes: nonNegative, xpEarned: nonNegative,
     activeDays: nonNegative, favoriteDay: z.string().date().nullable(),
@@ -291,7 +296,28 @@ const settingsResponseSchema = z.object({
 });
 const settingsCache = new Map<string, { value: z.infer<typeof settingsResponseSchema>; expiresAt: number }>();
 const wrappedCache = new Map<string, { value: CommunityWrapped; expiresAt: number }>();
-const WRAPPED_CACHE_TTL_MS = 45_000;
+const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>();
+const WRAPPED_CACHE_TTL_MS = 120_000;
+const SETTINGS_CACHE_TTL_MS = 90_000;
+const GET_CACHE_TTL_MS = 60_000;
+
+function readGetCache<T>(key: string): T | null {
+  const hit = getResponseCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    getResponseCache.delete(key);
+    return null;
+  }
+  return hit.value as T;
+}
+
+function writeGetCache(key: string, value: unknown, ttlMs = GET_CACHE_TTL_MS) {
+  getResponseCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  if (getResponseCache.size > 256) {
+    const oldest = getResponseCache.keys().next().value;
+    if (oldest) getResponseCache.delete(oldest);
+  }
+}
 const shopProductSchema = z.object({
   id: z.string().uuid(),
   type: z.enum(["character", "role", "item"]),
@@ -392,6 +418,11 @@ export function getEyedBotUrl(path: string) {
 export async function eyedBotRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
   const method = options.method ?? "GET";
   const body = options.body === undefined ? "" : JSON.stringify(options.body);
+  const cacheKey = method === "GET" ? `${options.userId}:${path}` : "";
+  if (cacheKey) {
+    const cached = readGetCache<T>(cacheKey);
+    if (cached) return cached;
+  }
   const signed = buildCommunitySignedHeaders({ method, path, body, userId: options.userId });
   const response = await fetch(getEyedBotUrl(path), {
     method,
@@ -403,7 +434,7 @@ export async function eyedBotRequest<T>(path: string, options: RequestOptions<T>
     },
     body: body || undefined,
     cache: "no-store",
-    signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+    signal: AbortSignal.timeout(options.timeoutMs ?? 12_000),
   }).catch((error) => {
     throw new EyedBotApiError(
       error instanceof Error ? error.message : "EyedBot no está disponible",
@@ -431,6 +462,7 @@ export async function eyedBotRequest<T>(path: string, options: RequestOptions<T>
     console.error("Contrato inválido de EyedBot", { path, issues: parsed.error.issues });
     throw new EyedBotApiError("EyedBot devolvió una respuesta incompatible", 502, "INVALID_UPSTREAM_RESPONSE");
   }
+  if (cacheKey) writeGetCache(cacheKey, parsed.data);
   return parsed.data;
 }
 
@@ -469,7 +501,7 @@ export async function getCommunitySettings(userId: string) {
     userId,
     schema: settingsResponseSchema,
   });
-  settingsCache.set(userId, { value, expiresAt: Date.now() + 15_000 });
+  settingsCache.set(userId, { value, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
   return value;
 }
 
@@ -489,6 +521,7 @@ export async function updateCommunitySettings(
     schema: z.object({ settings: communitySettingsSchema, ...requestMetadata }),
   });
   settingsCache.clear();
+  getResponseCache.clear();
   return value;
 }
 

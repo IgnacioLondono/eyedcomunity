@@ -366,6 +366,11 @@ export type CommunityWrapped = {
   schemaVersion: number;
   requestId: string;
   user: CommunityUser;
+  guild?: {
+    id: string;
+    name: string;
+    iconUrl: string | null;
+  };
   stats: {
     messages: number;
     voiceSeconds: number;

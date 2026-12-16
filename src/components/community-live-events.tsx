@@ -55,12 +55,14 @@ export function CommunityLiveEvents() {
         return;
       }
       if (timer) clearTimeout(timer);
-      // Lobby: no martillar el fan-out de Discord en cada presence tick.
-      const delay = type === "presence.changed" && pathname.startsWith("/lobby")
+      // Evitar cascadas de refresh: el cuello de botella era EyedBot por request.
+      const delay = type === "presence.changed"
         ? 12_000
-        : type === "ranking.invalidated" && pathname.startsWith("/lobby")
+        : type === "ranking.invalidated"
           ? 8_000
-          : 500;
+          : type === "activity.invalidated"
+            ? 6_000
+            : 2_500;
       timer = setTimeout(() => router.refresh(), delay);
     };
     const listeners = EVENT_TYPES.map((type) => {
