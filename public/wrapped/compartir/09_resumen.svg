@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920" viewBox="0 0 1080 1920">
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#080615"/>
+      <stop offset=".45" stop-color="#160c31"/>
+      <stop offset="1" stop-color="#080a22"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="50%" cy="28%" r="55%">
+      <stop stop-color="#b05dff" stop-opacity=".38"/>
+      <stop offset=".55" stop-color="#6e76ff" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#6e76ff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#b05dff"/>
+      <stop offset="1" stop-color="#6e76ff"/>
+    </linearGradient>
+    <linearGradient id="year" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="#c28dff"/>
+      <stop offset="1" stop-color="#7a84ff"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="rgba(22,14,48,.92)"/>
+      <stop offset="1" stop-color="rgba(12,8,28,.88)"/>
+    </linearGradient>
+    <linearGradient id="city" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#7a3dff" stop-opacity=".55"/>
+      <stop offset="1" stop-color="#2a1460" stop-opacity=".15"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="10" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="avatarClip"><circle cx="340" cy="430" r="78"/></clipPath>
+    <clipPath id="serverClip"><circle cx="740" cy="430" r="78"/></clipPath>
+    <pattern id="grid" width="56" height="56" patternUnits="userSpaceOnUse">
+      <path d="M56 0H0V56" fill="none" stroke="#ad99ee" stroke-opacity=".07"/>
+    </pattern>
+  </defs>
+
+  <rect width="1080" height="1920" fill="url(#base)"/>
+  <rect width="1080" height="1920" fill="url(#grid)"/>
+  <ellipse cx="540" cy="360" rx="520" ry="380" fill="url(#halo)"/>
+
+  <g opacity=".55" fill="url(#city)">
+    <rect x="40" y="1580" width="70" height="220" rx="8"/>
+    <rect x="130" y="1490" width="90" height="310" rx="8"/>
+    <rect x="240" y="1540" width="60" height="260" rx="8"/>
+    <rect x="320" y="1460" width="110" height="340" rx="10"/>
+    <rect x="450" y="1520" width="80" height="280" rx="8"/>
+    <rect x="550" y="1440" width="100" height="360" rx="10"/>
+    <rect x="670" y="1510" width="70" height="290" rx="8"/>
+    <rect x="760" y="1470" width="120" height="330" rx="10"/>
+    <rect x="900" y="1550" width="80" height="250" rx="8"/>
+    <rect x="990" y="1500" width="50" height="300" rx="6"/>
+  </g>
+
+  <path d="M-40 1680 C 220 1520, 420 1760, 700 1600 S 1100 1720, 1160 1580" fill="none" stroke="url(#accent)" stroke-opacity=".22" stroke-width="6"/>
+  <path d="M-40 1740 C 240 1580, 460 1820, 740 1660 S 1120 1780, 1160 1640" fill="none" stroke="url(#accent)" stroke-opacity=".14" stroke-width="10"/>
+
+  <g transform="translate(540 150)">
+    <circle r="42" fill="#140b2c" stroke="url(#accent)" stroke-width="3"/>
+    <g fill="none" stroke="#c28dff" stroke-width="5" stroke-linecap="round">
+      <path d="M-28 0 Q0 -24 28 0 Q0 24 -28 0Z"/>
+      <circle r="9" fill="#c28dff" stroke="none"/>
+    </g>
+  </g>
+  <text x="540" y="230" text-anchor="middle" fill="#c8a5ff" font-family="Segoe UI, system-ui, sans-serif" font-size="22" font-weight="700" letter-spacing="6">EYEDCOMUN</text>
+  <text x="540" y="310" text-anchor="middle" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="92" font-weight="800" letter-spacing="-2">WRAPPED</text>
+  <circle cx="540" cy="390" r="58" fill="none" stroke="url(#accent)" stroke-width="3" opacity=".85" filter="url(#glow)"/>
+  <text x="540" y="405" text-anchor="middle" fill="url(#year)" font-family="Segoe UI, system-ui, sans-serif" font-size="54" font-weight="800">2026</text>
+
+  <!-- placeholders: replace href with profile / guild icons -->
+  <circle cx="340" cy="430" r="86" fill="none" stroke="url(#accent)" stroke-width="3" filter="url(#glow)"/>
+  <circle cx="340" cy="430" r="78" fill="#1a1233"/>
+  <image href="/eyedcomun-logo.png" x="262" y="352" width="156" height="156" clip-path="url(#avatarClip)" preserveAspectRatio="xMidYMid slice"/>
+  <text x="340" y="545" text-anchor="middle" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="24" font-weight="700">Tu perfil</text>
+  <text x="340" y="575" text-anchor="middle" fill="#c0b1df" font-family="Segoe UI, system-ui, sans-serif" font-size="18">Miembro</text>
+
+  <path d="M430 430 H650" stroke="url(#accent)" stroke-width="3" stroke-dasharray="8 10" opacity=".55"/>
+  <circle cx="540" cy="430" r="10" fill="#b05dff"/>
+
+  <circle cx="740" cy="430" r="86" fill="none" stroke="url(#accent)" stroke-width="3" filter="url(#glow)"/>
+  <circle cx="740" cy="430" r="78" fill="#1a1233"/>
+  <image href="/eyedcomun-logo.png" x="662" y="352" width="156" height="156" clip-path="url(#serverClip)" preserveAspectRatio="xMidYMid slice"/>
+  <text x="740" y="545" text-anchor="middle" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="24" font-weight="700">EyedComun</text>
+  <text x="740" y="575" text-anchor="middle" fill="#c0b1df" font-family="Segoe UI, system-ui, sans-serif" font-size="18">Servidor</text>
+
+  <text x="540" y="650" text-anchor="middle" fill="#d6c9e9" font-family="Segoe UI, system-ui, sans-serif" font-size="28" font-style="italic">Mi año en la comunidad</text>
+
+  <g transform="translate(90 700)">
+    <rect width="430" height="280" rx="28" fill="url(#card)" stroke="rgba(167,90,255,.55)" stroke-width="3"/>
+    <g transform="translate(36 42)" fill="none" stroke="#c28dff" stroke-width="5" stroke-linecap="round">
+      <path d="M4 8h48a8 8 0 0 1 8 8v22a8 8 0 0 1-8 8H28l-14 14v-14H12a8 8 0 0 1-8-8V16a8 8 0 0 1 8-8z"/>
+    </g>
+    <text x="36" y="140" fill="#c8a5ff" font-family="Segoe UI, system-ui, sans-serif" font-size="22" font-weight="600">Mensajes</text>
+    <text x="36" y="210" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="54" font-weight="800">—</text>
+  </g>
+  <g transform="translate(560 700)">
+    <rect width="430" height="280" rx="28" fill="url(#card)" stroke="rgba(167,90,255,.55)" stroke-width="3"/>
+    <g transform="translate(36 42)" fill="none" stroke="#c28dff" stroke-width="5" stroke-linecap="round">
+      <rect x="22" y="6" width="20" height="34" rx="10"/>
+      <path d="M12 30a22 22 0 0 0 40 0"/>
+      <path d="M32 52v12"/>
+    </g>
+    <text x="36" y="140" fill="#c8a5ff" font-family="Segoe UI, system-ui, sans-serif" font-size="22" font-weight="600">Horas en voz</text>
+    <text x="36" y="210" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="54" font-weight="800">—</text>
+  </g>
+  <g transform="translate(90 1020)">
+    <rect width="430" height="280" rx="28" fill="url(#card)" stroke="rgba(167,90,255,.55)" stroke-width="3"/>
+    <g transform="translate(36 42)" fill="none" stroke="#c28dff" stroke-width="5" stroke-linecap="round">
+      <rect x="2" y="16" width="60" height="34" rx="12"/>
+      <path d="M18 33h12M24 27v12"/>
+    </g>
+    <text x="36" y="140" fill="#c8a5ff" font-family="Segoe UI, system-ui, sans-serif" font-size="22" font-weight="600">Juego favorito</text>
+    <text x="36" y="210" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="42" font-weight="800">—</text>
+  </g>
+  <g transform="translate(560 1020)">
+    <rect width="430" height="280" rx="28" fill="url(#card)" stroke="rgba(167,90,255,.55)" stroke-width="3"/>
+    <g transform="translate(36 42)" fill="none" stroke="#c28dff" stroke-width="5" stroke-linecap="round">
+      <path d="M8 48h48L50 20l-12 10L32 12 26 30 14 20z"/>
+    </g>
+    <text x="36" y="140" fill="#c8a5ff" font-family="Segoe UI, system-ui, sans-serif" font-size="22" font-weight="600">Puesto</text>
+    <text x="36" y="210" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="54" font-weight="800">—</text>
+  </g>
+
+  <text x="540" y="1420" text-anchor="middle" fill="#fff" font-family="Segoe UI, system-ui, sans-serif" font-size="34" font-weight="700">Gracias por ser parte de EyedComun</text>
+  <text x="540" y="1475" text-anchor="middle" fill="#c0b1df" font-family="Segoe UI, system-ui, sans-serif" font-size="22">Nos vemos en el próximo capítulo</text>
+  <text x="90" y="1840" fill="#9b86c9" font-family="Segoe UI, system-ui, sans-serif" font-size="20" font-weight="600" letter-spacing="3">EYEDCOMUN WRAPPED</text>
+  <text x="990" y="1840" text-anchor="end" fill="#9b86c9" font-family="Segoe UI, system-ui, sans-serif" font-size="20" font-weight="600">2026</text>
+</svg>

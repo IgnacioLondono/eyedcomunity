@@ -10,6 +10,7 @@ import {
   Check,
   Construction,
   Gift,
+  House,
   LayoutDashboard,
   PartyPopper,
   Power,
@@ -34,6 +35,7 @@ const featureMeta: Record<CommunityFeatureKey, { label: string; description: str
   circle: { label: "EyedCircle", description: "Espacio privado entre amigos.", icon: Radio },
   plans: { label: "Quedadas", description: "Planes y quedadas de la comunidad.", icon: CalendarDays },
   party: { label: "EyedParty", description: "Salas y partidas colaborativas.", icon: PartyPopper },
+  rooms: { label: "Eyed Rooms", description: "Casa virtual con presencia y anillo de voz.", icon: House },
   challenges: { label: "Retos", description: "Desafíos semanales con premios.", icon: Gift },
   shop: { label: "Tienda", description: "Catálogo de productos con EyedCoins.", icon: ShoppingBag },
 };
@@ -41,6 +43,7 @@ const featureMeta: Record<CommunityFeatureKey, { label: string; description: str
 function cloneSettings(settings: CommunitySettings): CommunitySettings {
   return {
     ...settings,
+    wrappedSeasonMode: settings.wrappedSeasonMode || "auto",
     features: { ...settings.features },
   };
 }
@@ -48,6 +51,7 @@ function cloneSettings(settings: CommunitySettings): CommunitySettings {
 function settingsEqual(left: CommunitySettings, right: CommunitySettings) {
   if (left.maintenance !== right.maintenance) return false;
   if (left.achievementNotifications !== right.achievementNotifications) return false;
+  if ((left.wrappedSeasonMode || "auto") !== (right.wrappedSeasonMode || "auto")) return false;
   return (Object.keys(featureMeta) as CommunityFeatureKey[]).every(
     (key) => left.features[key] === right.features[key],
   );
@@ -90,6 +94,7 @@ export function AdminSettingsClient({ initialSettings }: { initialSettings: Comm
         body: JSON.stringify({
           maintenance: draft.maintenance,
           achievementNotifications: draft.achievementNotifications,
+          wrappedSeasonMode: draft.wrappedSeasonMode || "auto",
           features: draft.features,
         }),
       });
@@ -173,6 +178,39 @@ export function AdminSettingsClient({ initialSettings }: { initialSettings: Comm
               setMessage(null);
             }}
           />
+        </article>
+
+        <article className="panel admin-system-card admin-wrapped-season">
+          <div className="admin-system-copy">
+            <Sparkles />
+            <div>
+              <h2>Temporada Wrapped</h2>
+              <p>
+                Por defecto se abre cada 15 de diciembre. Puedes forzar apertura o cierre
+                desde aquí sin tocar el módulo.
+              </p>
+            </div>
+          </div>
+          <div className="admin-season-modes">
+            {([
+              { id: "auto", label: "Auto · 15 dic" },
+              { id: "open", label: "Forzar abierto" },
+              { id: "closed", label: "Forzar cerrado" },
+            ] as const).map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                className={`ghost-button ${(draft.wrappedSeasonMode || "auto") === option.id ? "active" : ""}`}
+                disabled={saving}
+                onClick={() => {
+                  setDraft((current) => ({ ...current, wrappedSeasonMode: option.id }));
+                  setMessage(null);
+                }}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
         </article>
       </section>
 

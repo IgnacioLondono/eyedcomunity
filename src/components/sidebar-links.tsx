@@ -8,6 +8,7 @@ import {
   CalendarDays,
   ContactRound,
   Gamepad2,
+  House,
   Medal,
   Orbit,
   Settings,
@@ -52,6 +53,7 @@ const groups: Array<{
     label: "Diversión",
     links: [
       { href: "/party", label: "EyedParty", icon: Gamepad2, feature: "party" as CommunityFeatureKey },
+      { href: "/rooms", label: "Eyed Rooms", icon: House, feature: "rooms" as CommunityFeatureKey },
       { href: "/challenges", label: "Retos", icon: Target, feature: "challenges" as CommunityFeatureKey },
       { href: "/shop", label: "Tienda", icon: ShoppingBag, feature: "shop" as CommunityFeatureKey },
     ],

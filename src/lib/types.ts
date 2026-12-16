@@ -18,12 +18,17 @@ export type CommunityFeatureKey =
   | "circle"
   | "plans"
   | "party"
+  | "rooms"
   | "challenges"
   | "shop";
+
+export type WrappedSeasonMode = "auto" | "open" | "closed";
 
 export type CommunitySettings = {
   maintenance: boolean;
   achievementNotifications: boolean;
+  /** auto = abre el 15 de diciembre; open/closed = forzar desde admin. */
+  wrappedSeasonMode: WrappedSeasonMode;
   features: Record<CommunityFeatureKey, boolean>;
   updatedAt: string | null;
   updatedBy: string | null;
@@ -276,6 +281,81 @@ export type CommunityServer = {
   }>;
 };
 
+export type CommunityWrappedStory = {
+  mode?: "combined" | "personal";
+  messages: {
+    value: number;
+    serverValue?: number;
+    sharePct?: number | null;
+    perActiveDay: number;
+    favoriteDay: string | null;
+    copy: string;
+  };
+  voice: {
+    hours: number;
+    seconds: number;
+    serverHours?: number;
+    serverSeconds?: number;
+    sharePct?: number | null;
+    copy: string;
+  };
+  featuredMembers: Array<{
+    userId: string;
+    displayName: string;
+    username: string;
+    avatarUrl: string | null;
+    xpEarned: number;
+    rank: number;
+  }>;
+  games: Array<{
+    key: string;
+    name: string;
+    icon: string | null;
+    members: number;
+    sessions: number;
+    mine?: boolean;
+    source?: string;
+  }>;
+  gamesCopy?: string;
+  favoriteGame: string | null;
+  growth: {
+    memberCount: number;
+    activeMembers: number;
+    totalMessages: number;
+    totalVoiceHours: number;
+    peakMonth: number | null;
+    monthly: Array<{
+      month: number;
+      messages: number;
+      voiceSeconds: number;
+      activeMembers: number;
+    }>;
+    yourActiveDays?: number;
+    yourXpEarned?: number;
+    yourRank?: number | null;
+    copy: string;
+  };
+  achievements: Array<{
+    id: string;
+    title: string;
+    description: string;
+    rewardXp?: number;
+    unlockedAt: string | null;
+  }>;
+  achievementsCopy: string;
+  summary?: {
+    yourMessages: number;
+    serverMessages: number;
+    yourVoiceHours: number;
+    serverVoiceHours: number;
+    favoriteGame: string | null;
+    yourRank: number | null;
+    yourLevel: number;
+    activeMembers: number;
+  };
+  closing: string;
+};
+
 export type CommunityWrapped = {
   year: number;
   dataFrom: string | null;
@@ -287,6 +367,11 @@ export type CommunityWrapped = {
   schemaVersion: number;
   requestId: string;
   user: CommunityUser;
+  guild?: {
+    id: string;
+    name: string;
+    iconUrl: string | null;
+  };
   stats: {
     messages: number;
     voiceSeconds: number;
@@ -311,6 +396,14 @@ export type CommunityWrapped = {
     updatedAt: string | null;
   };
   highlights: string[];
+  story?: CommunityWrappedStory;
+  season?: {
+    mode: WrappedSeasonMode;
+    open: boolean;
+    year: number;
+    opensOn: string;
+    autoOpen: boolean;
+  };
 };
 
 export type CommunityMemberSummary = {

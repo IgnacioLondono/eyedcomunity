@@ -4,16 +4,18 @@ import { updateCommunitySettings } from "@/lib/eyedbot-api";
 
 const featureKey = z.enum([
   "activity", "achievements", "wrapped", "server", "lobby",
-  "ranking", "circle", "plans", "party", "challenges", "shop",
+  "ranking", "circle", "plans", "party", "rooms", "challenges", "shop",
 ]);
 
 const patchSchema = z.object({
   maintenance: z.boolean().optional(),
   achievementNotifications: z.boolean().optional(),
+  wrappedSeasonMode: z.enum(["auto", "open", "closed"]).optional(),
   features: z.partialRecord(featureKey, z.boolean()).optional(),
 }).refine(
   (value) => value.maintenance !== undefined
     || value.achievementNotifications !== undefined
+    || value.wrappedSeasonMode !== undefined
     || value.features !== undefined,
   "No hay cambios",
 );

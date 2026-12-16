@@ -166,9 +166,88 @@ const partySchema: z.ZodType<CommunityParty> = z.object({
   participants: z.array(z.object({ userId: snowflake, joinedAt: iso })),
   isParticipant: z.boolean(), createdAt: iso, updatedAt: iso, completedAt: nullableIso,
 });
+const wrappedStorySchema = z.object({
+  mode: z.enum(["combined", "personal"]).optional(),
+  messages: z.object({
+    value: nonNegative,
+    serverValue: nonNegative.optional(),
+    sharePct: z.number().nullable().optional(),
+    perActiveDay: nonNegative,
+    favoriteDay: z.string().date().nullable(),
+    copy: z.string(),
+  }),
+  voice: z.object({
+    hours: z.number().nonnegative(),
+    seconds: nonNegative,
+    serverHours: z.number().nonnegative().optional(),
+    serverSeconds: nonNegative.optional(),
+    sharePct: z.number().nullable().optional(),
+    copy: z.string(),
+  }),
+  featuredMembers: z.array(z.object({
+    userId: snowflake,
+    displayName: z.string(),
+    username: z.string(),
+    avatarUrl: nullableHttpUrl,
+    xpEarned: nonNegative,
+    rank: z.number().int().positive(),
+  })),
+  games: z.array(z.object({
+    key: z.string(),
+    name: z.string(),
+    icon: z.string().nullable(),
+    members: nonNegative,
+    sessions: nonNegative,
+    mine: z.boolean().optional(),
+    source: z.string().optional(),
+  })),
+  gamesCopy: z.string().optional(),
+  favoriteGame: z.string().nullable(),
+  growth: z.object({
+    memberCount: nonNegative,
+    activeMembers: nonNegative,
+    totalMessages: nonNegative,
+    totalVoiceHours: z.number().nonnegative(),
+    peakMonth: z.number().int().min(1).max(12).nullable(),
+    monthly: z.array(z.object({
+      month: z.number().int().min(1).max(12),
+      messages: nonNegative,
+      voiceSeconds: nonNegative,
+      activeMembers: nonNegative,
+    })),
+    yourActiveDays: nonNegative.optional(),
+    yourXpEarned: nonNegative.optional(),
+    yourRank: z.number().int().positive().nullable().optional(),
+    copy: z.string(),
+  }),
+  achievements: z.array(z.object({
+    id: z.string(),
+    title: z.string(),
+    description: z.string(),
+    rewardXp: nonNegative.optional(),
+    unlockedAt: nullableIso,
+  })),
+  achievementsCopy: z.string(),
+  summary: z.object({
+    yourMessages: nonNegative,
+    serverMessages: nonNegative,
+    yourVoiceHours: z.number().nonnegative(),
+    serverVoiceHours: z.number().nonnegative(),
+    favoriteGame: z.string().nullable(),
+    yourRank: z.number().int().positive().nullable(),
+    yourLevel: nonNegative,
+    activeMembers: nonNegative,
+  }).optional(),
+  closing: z.string(),
+});
 const wrappedSchema = z.object({
   year: z.number().int().min(2020), ...trackingMetadata, generatedAt: iso, finalized: z.boolean(),
   schemaVersion: z.number().int().positive(), user: userSchema,
+  guild: z.object({
+    id: snowflake,
+    name: z.string(),
+    iconUrl: nullableHttpUrl,
+  }).optional(),
   stats: z.object({
     messages: nonNegative, voiceSeconds: nonNegative, voiceMinutes: nonNegative, xpEarned: nonNegative,
     activeDays: nonNegative, favoriteDay: z.string().date().nullable(),
@@ -186,16 +265,28 @@ const wrappedSchema = z.object({
     updatedAt: nullableIso,
   }),
   highlights: z.array(z.string()),
+  story: wrappedStorySchema.optional(),
+  season: z.object({
+    mode: z.enum(["auto", "open", "closed"]),
+    open: z.boolean(),
+    year: z.number().int().min(2020),
+    opensOn: z.string(),
+    autoOpen: z.boolean(),
+  }).optional(),
   ...requestMetadata,
 });
-const featureKeySchema = z.enum([
+const featureKeyList = [
   "activity", "achievements", "wrapped", "server", "lobby",
-  "ranking", "circle", "plans", "party", "challenges", "shop",
-]);
+  "ranking", "circle", "plans", "party", "rooms", "challenges", "shop",
+] as const;
+const featureKeySchema = z.enum(featureKeyList);
 const communitySettingsSchema = z.object({
   maintenance: z.boolean(),
   achievementNotifications: z.boolean(),
-  features: z.record(featureKeySchema, z.boolean()),
+  wrappedSeasonMode: z.enum(["auto", "open", "closed"]).catch("auto"),
+  features: z.record(featureKeySchema, z.boolean()).transform((features) => (
+    Object.fromEntries(featureKeyList.map((key) => [key, features[key] !== false])) as Record<(typeof featureKeyList)[number], boolean>
+  )),
   updatedAt: nullableIso,
   updatedBy: snowflake.nullable(),
 });
@@ -205,6 +296,29 @@ const settingsResponseSchema = z.object({
   ...requestMetadata,
 });
 const settingsCache = new Map<string, { value: z.infer<typeof settingsResponseSchema>; expiresAt: number }>();
+const wrappedCache = new Map<string, { value: CommunityWrapped; expiresAt: number }>();
+const getResponseCache = new Map<string, { value: unknown; expiresAt: number }>();
+const WRAPPED_CACHE_TTL_MS = 120_000;
+const SETTINGS_CACHE_TTL_MS = 90_000;
+const GET_CACHE_TTL_MS = 60_000;
+
+function readGetCache<T>(key: string): T | null {
+  const hit = getResponseCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt <= Date.now()) {
+    getResponseCache.delete(key);
+    return null;
+  }
+  return hit.value as T;
+}
+
+function writeGetCache(key: string, value: unknown, ttlMs = GET_CACHE_TTL_MS) {
+  getResponseCache.set(key, { value, expiresAt: Date.now() + ttlMs });
+  if (getResponseCache.size > 256) {
+    const oldest = getResponseCache.keys().next().value;
+    if (oldest) getResponseCache.delete(oldest);
+  }
+}
 const shopProductSchema = z.object({
   id: z.string().uuid(),
   type: z.enum(["character", "role", "item"]),
@@ -302,49 +416,76 @@ export function getEyedBotUrl(path: string) {
   return `${baseUrl}${path}`;
 }
 
+async function sleep(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableEyedBotError(error: unknown) {
+  if (!(error instanceof EyedBotApiError)) return false;
+  return error.status === 502 || error.status === 503 || error.status === 504 || error.code === "EYEDBOT_UNAVAILABLE";
+}
+
 export async function eyedBotRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
   const method = options.method ?? "GET";
   const body = options.body === undefined ? "" : JSON.stringify(options.body);
-  const signed = buildCommunitySignedHeaders({ method, path, body, userId: options.userId });
-  const response = await fetch(getEyedBotUrl(path), {
-    method,
-    headers: {
-      ...signed,
-      Accept: "application/json",
-      ...(body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-    },
-    body: body || undefined,
-    cache: "no-store",
-    signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
-  }).catch((error) => {
-    throw new EyedBotApiError(
-      error instanceof Error ? error.message : "EyedBot no está disponible",
-      503,
-      "EYEDBOT_UNAVAILABLE",
-    );
-  });
+  const cacheKey = method === "GET" ? `${options.userId}:${path}` : "";
+  if (cacheKey) {
+    const cached = readGetCache<T>(cacheKey);
+    if (cached) return cached;
+  }
 
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = z.object({
-      error: z.union([z.string(), z.object({ code: z.string(), message: z.string() })]).optional(),
-      requestId: z.string().optional(),
-    }).safeParse(payload);
-    const error = parsed.success ? parsed.data.error : undefined;
-    throw new EyedBotApiError(
-      typeof error === "string" ? error : error?.message || "No se pudo consultar EyedBot",
-      response.status,
-      typeof error === "object" ? error.code : "EYEDBOT_REQUEST_FAILED",
-      parsed.success ? parsed.data.requestId : undefined,
-    );
+  const attempts = method === "GET" ? 3 : 1;
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const signed = buildCommunitySignedHeaders({ method, path, body, userId: options.userId });
+      const response = await fetch(getEyedBotUrl(path), {
+        method,
+        headers: {
+          ...signed,
+          Accept: "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...options.headers,
+        },
+        body: body || undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(options.timeoutMs ?? 12_000),
+      }).catch((error) => {
+        throw new EyedBotApiError(
+          error instanceof Error ? error.message : "EyedBot no está disponible",
+          503,
+          "EYEDBOT_UNAVAILABLE",
+        );
+      });
+
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const parsed = z.object({
+          error: z.union([z.string(), z.object({ code: z.string(), message: z.string() })]).optional(),
+          requestId: z.string().optional(),
+        }).safeParse(payload);
+        const error = parsed.success ? parsed.data.error : undefined;
+        throw new EyedBotApiError(
+          typeof error === "string" ? error : error?.message || "No se pudo consultar EyedBot",
+          response.status,
+          typeof error === "object" ? error.code : "EYEDBOT_REQUEST_FAILED",
+          parsed.success ? parsed.data.requestId : undefined,
+        );
+      }
+      const parsed = options.schema.safeParse(payload);
+      if (!parsed.success) {
+        console.error("Contrato inválido de EyedBot", { path, issues: parsed.error.issues });
+        throw new EyedBotApiError("EyedBot devolvió una respuesta incompatible", 502, "INVALID_UPSTREAM_RESPONSE");
+      }
+      if (cacheKey) writeGetCache(cacheKey, parsed.data);
+      return parsed.data;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts || !isRetryableEyedBotError(error)) break;
+      await sleep(250 * attempt);
+    }
   }
-  const parsed = options.schema.safeParse(payload);
-  if (!parsed.success) {
-    console.error("Contrato inválido de EyedBot", { path, issues: parsed.error.issues });
-    throw new EyedBotApiError("EyedBot devolvió una respuesta incompatible", 502, "INVALID_UPSTREAM_RESPONSE");
-  }
-  return parsed.data;
+  throw lastError;
 }
 
 function userPath(userId: string) {
@@ -382,7 +523,7 @@ export async function getCommunitySettings(userId: string) {
     userId,
     schema: settingsResponseSchema,
   });
-  settingsCache.set(userId, { value, expiresAt: Date.now() + 15_000 });
+  settingsCache.set(userId, { value, expiresAt: Date.now() + SETTINGS_CACHE_TTL_MS });
   return value;
 }
 
@@ -391,6 +532,7 @@ export async function updateCommunitySettings(
   patch: {
     maintenance?: boolean;
     achievementNotifications?: boolean;
+    wrappedSeasonMode?: "auto" | "open" | "closed";
     features?: Partial<Record<z.infer<typeof featureKeySchema>, boolean>>;
   },
 ) {
@@ -401,6 +543,7 @@ export async function updateCommunitySettings(
     schema: z.object({ settings: communitySettingsSchema, ...requestMetadata }),
   });
   settingsCache.clear();
+  getResponseCache.clear();
   return value;
 }
 
@@ -408,11 +551,96 @@ export function getCommunityServer(userId: string) {
   return eyedBotRequest<CommunityServer>("/api/community/server", { userId, schema: serverSchema });
 }
 
-export function getCommunityWrapped(userId: string, year: number) {
+export async function getCommunityWrapped(userId: string, year: number) {
   const safeYear = Math.max(2020, Math.min(new Date().getUTCFullYear(), Math.trunc(year)));
-  return eyedBotRequest<CommunityWrapped>(
+  const cacheKey = `${userId}:${safeYear}`;
+  const cached = wrappedCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.value;
+  const value = await eyedBotRequest<CommunityWrapped>(
     `/api/community/wrapped/${userPath(userId)}/${safeYear}`,
     { userId, schema: wrappedSchema },
+  );
+  wrappedCache.set(cacheKey, { value, expiresAt: Date.now() + WRAPPED_CACHE_TTL_MS });
+  if (wrappedCache.size > 64) {
+    const oldest = wrappedCache.keys().next().value;
+    if (oldest) wrappedCache.delete(oldest);
+  }
+  return value;
+}
+
+const communityVoiceMemberSchema = z.object({
+  userId: snowflake,
+  displayName: z.string(),
+  username: z.string(),
+  avatarUrl: nullableHttpUrl,
+  channelId: snowflake,
+  channelName: z.string(),
+  muted: z.boolean(),
+  selfMuted: z.boolean().optional(),
+  serverMuted: z.boolean().optional(),
+  deafened: z.boolean(),
+  streaming: z.boolean(),
+  video: z.boolean(),
+  micOn: z.boolean(),
+});
+
+const communityVoiceSchema = z.object({
+  self: communityVoiceMemberSchema.nullable(),
+  inVoice: z.boolean(),
+  focusChannelId: snowflake.nullable(),
+  channels: z.array(z.object({
+    id: snowflake,
+    name: z.string(),
+    userCount: nonNegative,
+    members: z.array(communityVoiceMemberSchema),
+  })),
+  peers: z.array(communityVoiceMemberSchema),
+  focusPeers: z.array(communityVoiceMemberSchema),
+  liveCount: nonNegative,
+});
+
+export function getCommunityVoice(viewerId: string) {
+  return eyedBotRequest(
+    "/api/community/voice",
+    { userId: viewerId, schema: communityVoiceSchema, timeoutMs: 8_000 },
+  );
+}
+
+export function setCommunityVoiceMute(viewerId: string, muted: boolean) {
+  return eyedBotRequest(
+    "/api/community/voice/mute",
+    {
+      userId: viewerId,
+      method: "POST",
+      body: { muted },
+      schema: z.object({
+        ok: z.boolean(),
+        muted: z.boolean(),
+        serverMuted: z.boolean().optional(),
+        selfMuted: z.boolean().optional(),
+        channelId: snowflake.nullable().optional(),
+        requestId: z.string().optional(),
+      }),
+      timeoutMs: 10_000,
+    },
+  );
+}
+
+export function createCommunityRoomsTicket(userId: string, roomId = "garden-house") {
+  return eyedBotRequest(
+    "/api/community/rooms/ticket",
+    {
+      userId,
+      method: "POST",
+      body: { roomId },
+      schema: z.object({
+        ticket: z.string().min(20),
+        expiresAt: iso,
+        path: z.string().min(1),
+        requestId: z.string().optional(),
+      }),
+      timeoutMs: 8_000,
+    },
   );
 }
 

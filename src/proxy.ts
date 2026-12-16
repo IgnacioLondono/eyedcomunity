@@ -14,6 +14,7 @@ const featurePaths: Array<[string, CommunityFeatureKey]> = [
   ["/circle", "circle"],
   ["/plans", "plans"],
   ["/party", "party"],
+  ["/rooms", "rooms"],
   ["/challenges", "challenges"],
   ["/shop", "shop"],
 ];
@@ -51,6 +52,7 @@ export const config = {
     "/circle/:path*",
     "/plans/:path*",
     "/party/:path*",
+    "/rooms/:path*",
     "/challenges/:path*",
     "/shop/:path*",
     "/roadmap/:path*",

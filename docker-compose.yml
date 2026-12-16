@@ -44,7 +44,8 @@ services:
       COMMUNITY_SIGNING_SECRET: "${COMMUNITY_SIGNING_SECRET:?configura COMMUNITY_SIGNING_SECRET}"
       EYEDBOT_WS_URL: "${EYEDBOT_WS_URL:?configura una URL WebSocket de EyedBot accesible desde los navegadores}"
       EYEDBOT_API_KEY: "${EYEDBOT_API_KEY}"
-      DB_HOST: mysql
+      DISCORD_VOICE_INVITE_URL: "${DISCORD_VOICE_INVITE_URL:-}"
+      DB_HOST: eyedcomun-mysql
       DB_PORT: "3306"
       DB_NAME: eyedcomun
       DB_USER: eyedcomun
