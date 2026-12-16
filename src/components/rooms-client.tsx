@@ -107,8 +107,8 @@ type ActionMode = {
 const POS_SYNC_MS = 80;
 const HTTP_BACKUP_MS = 3500;
 const VOICE_SYNC_MS = 2200;
-/** Grace para no sacar gente del mapa/conteo si Discord omite 1–2 ticks. */
-const VOICE_GRACE_MS = 10000;
+/** Grace para no sacar gente del mapa/conteo si Discord omite ticks. */
+const VOICE_GRACE_MS = 20000;
 
 type VoiceStickyEntry = {
   userId: string;
@@ -140,10 +140,16 @@ function actionIconFor(kind: string): LucideIcon {
   return ACTION_ICONS[kind] || Hand;
 }
 
-function visibleLivePeers(peers: LivePeer[], inVoice: boolean): LivePeer[] {
+function visibleLivePeers(peers: LivePeer[], inVoice: boolean, focusChannelId?: string | null): LivePeer[] {
   // En llamada: solo gente de tu canal Discord (mapa + lista).
   // Fuera de llamada: solo presencia Rooms (sin fantasmas de voz).
-  if (inVoice) return peers.filter((peer) => peer.inVoice || peer.voiceOnly);
+  if (inVoice) {
+    return peers.filter((peer) => (
+      peer.inVoice
+      || peer.voiceOnly
+      || (Boolean(focusChannelId) && peer.channelId === focusChannelId)
+    ));
+  }
   return peers.filter((peer) => !peer.voiceOnly);
 }
 /** Suavizado de peers: menor = más fluido (aprox. 1 - exp(-k*dt)). */
@@ -1111,7 +1117,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         Boolean(kind && interactionMode(kind) === "pose")
       );
 
-      const mapPeers = visibleLivePeers(s.peers, s.inVoice);
+      const mapPeers = visibleLivePeers(s.peers, s.inVoice, s.focusChannelId);
       const actors = [
         ...mapPeers.map((peer) => {
           const seat = seats.find((item) => item.key === peer.seatKey);
@@ -1260,7 +1266,7 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
 
     const publishUiPeers = () => {
       const s = stateRef.current;
-      const peers = visibleLivePeers(s.peers, s.inVoice);
+      const peers = visibleLivePeers(s.peers, s.inVoice, s.focusChannelId);
       setPeersUi(peers);
       setHud((current) => ({ ...current, peerCount: peers.length + 1 }));
     };

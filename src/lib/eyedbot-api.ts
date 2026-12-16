@@ -166,6 +166,54 @@ const partySchema: z.ZodType<CommunityParty> = z.object({
   participants: z.array(z.object({ userId: snowflake, joinedAt: iso })),
   isParticipant: z.boolean(), createdAt: iso, updatedAt: iso, completedAt: nullableIso,
 });
+const wrappedStorySchema = z.object({
+  messages: z.object({
+    value: nonNegative,
+    perActiveDay: nonNegative,
+    favoriteDay: z.string().date().nullable(),
+    copy: z.string(),
+  }),
+  voice: z.object({
+    hours: z.number().nonnegative(),
+    seconds: nonNegative,
+    copy: z.string(),
+  }),
+  featuredMembers: z.array(z.object({
+    userId: snowflake,
+    displayName: z.string(),
+    username: z.string(),
+    avatarUrl: nullableHttpUrl,
+    xpEarned: nonNegative,
+    rank: z.number().int().positive(),
+  })),
+  games: z.array(z.object({
+    name: z.string(),
+    players: nonNegative,
+  })),
+  favoriteGame: z.string().nullable(),
+  growth: z.object({
+    memberCount: nonNegative,
+    activeMembers: nonNegative,
+    totalMessages: nonNegative,
+    totalVoiceHours: z.number().nonnegative(),
+    peakMonth: z.number().int().min(1).max(12).nullable(),
+    monthly: z.array(z.object({
+      month: z.number().int().min(1).max(12),
+      messages: nonNegative,
+      voiceSeconds: nonNegative,
+      activeMembers: nonNegative,
+    })),
+    copy: z.string(),
+  }),
+  achievements: z.array(z.object({
+    id: z.string(),
+    title: z.string(),
+    description: z.string(),
+    unlockedAt: nullableIso,
+  })),
+  achievementsCopy: z.string(),
+  closing: z.string(),
+});
 const wrappedSchema = z.object({
   year: z.number().int().min(2020), ...trackingMetadata, generatedAt: iso, finalized: z.boolean(),
   schemaVersion: z.number().int().positive(), user: userSchema,
@@ -186,6 +234,14 @@ const wrappedSchema = z.object({
     updatedAt: nullableIso,
   }),
   highlights: z.array(z.string()),
+  story: wrappedStorySchema.optional(),
+  season: z.object({
+    mode: z.enum(["auto", "open", "closed"]),
+    open: z.boolean(),
+    year: z.number().int().min(2020),
+    opensOn: z.string(),
+    autoOpen: z.boolean(),
+  }).optional(),
   ...requestMetadata,
 });
 const featureKeyList = [
@@ -196,6 +252,7 @@ const featureKeySchema = z.enum(featureKeyList);
 const communitySettingsSchema = z.object({
   maintenance: z.boolean(),
   achievementNotifications: z.boolean(),
+  wrappedSeasonMode: z.enum(["auto", "open", "closed"]).catch("auto"),
   features: z.record(featureKeySchema, z.boolean()).transform((features) => (
     Object.fromEntries(featureKeyList.map((key) => [key, features[key] !== false])) as Record<(typeof featureKeyList)[number], boolean>
   )),
@@ -394,6 +451,7 @@ export async function updateCommunitySettings(
   patch: {
     maintenance?: boolean;
     achievementNotifications?: boolean;
+    wrappedSeasonMode?: "auto" | "open" | "closed";
     features?: Partial<Record<z.infer<typeof featureKeySchema>, boolean>>;
   },
 ) {
