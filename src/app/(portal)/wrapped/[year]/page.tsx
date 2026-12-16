@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { CalendarDays, Sparkles } from "lucide-react";
 import { auth } from "@/auth";
 import { WrappedJourney } from "@/components/wrapped-journey";
-import { EyedBotApiError, getCommunityWrapped } from "@/lib/eyedbot-api";
+import { EyedBotApiError, getCommunityServer, getCommunityWrapped } from "@/lib/eyedbot-api";
 
 export default async function WrappedPage({ params }: { params: Promise<{ year: string }> }) {
   const session = await auth();
@@ -56,9 +56,15 @@ export default async function WrappedPage({ params }: { params: Promise<{ year: 
     ? ` · Historial EyedBot: ${wrapped.lifetime.messages.toLocaleString("es")} mensajes · nivel ${wrapped.lifetime.level}`
     : "";
 
+  const server = await getCommunityServer(userId).catch(() => null);
+
   return (
     <div className="wrapped wrapped-v2">
-      <WrappedJourney wrapped={wrapped} />
+      <WrappedJourney
+        wrapped={wrapped}
+        serverName={server?.guild.name || "EyedComun"}
+        serverIconUrl={server?.guild.iconUrl || null}
+      />
       <div className="history-notice wrapped-live-note">
         <CalendarDays size={17} />
         {wrapped.finalized ? "Cobertura anual" : "Cobertura en vivo"}

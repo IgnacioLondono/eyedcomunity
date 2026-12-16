@@ -5,12 +5,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
-  Crown,
   Download,
   Gamepad2,
   Maximize2,
-  MessageCircle,
-  Mic2,
   Pause,
   Play,
   Share2,
@@ -18,12 +15,15 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { CommunityWrapped } from "@/lib/types";
+import { WrappedSummaryCard } from "@/components/wrapped-summary-card";
 
 const SCENE_MS = 8000;
 const SCENE_COUNT = 9;
 
 type Props = {
   wrapped: CommunityWrapped;
+  serverName?: string;
+  serverIconUrl?: string | null;
 };
 
 function sceneAsset(index: number, mobile: boolean) {
@@ -56,7 +56,11 @@ function gameMetric(game: { members: number; sessions: number }) {
   return `${game.members.toLocaleString("es")} en el servidor`;
 }
 
-export function WrappedJourney({ wrapped }: Props) {
+export function WrappedJourney({
+  wrapped,
+  serverName = "EyedComun",
+  serverIconUrl = null,
+}: Props) {
   const story = wrapped.story;
   const voiceHours = Math.round((wrapped.stats.voiceMinutes / 60) * 10) / 10;
   const [index, setIndex] = useState(0);
@@ -68,6 +72,7 @@ export function WrappedJourney({ wrapped }: Props) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number>(0);
   const stageRef = useRef<HTMLElement | null>(null);
+  const summarySvgRef = useRef<SVGSVGElement | null>(null);
 
   const scenes = useMemo(() => {
     const membersCopy = story?.featuredMembers?.length
@@ -214,74 +219,40 @@ export function WrappedJourney({ wrapped }: Props) {
   async function shareSummary() {
     setStatus("");
     try {
+      const svg = summarySvgRef.current;
+      if (!svg) throw new Error("Resumen no listo");
+      const clone = svg.cloneNode(true) as SVGSVGElement;
+      clone.setAttribute("width", "1080");
+      clone.setAttribute("height", "1920");
+      const images = [...clone.querySelectorAll("image")];
+      await Promise.all(images.map(async (node) => {
+        const href = node.getAttribute("href") || node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+        if (!href) return;
+        const absolute = href.startsWith("/") ? `${window.location.origin}${href}` : href;
+        try {
+          const dataUrl = await toDataUrl(absolute);
+          node.setAttribute("href", dataUrl);
+          node.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+        } catch {
+          node.setAttribute("href", `${window.location.origin}/eyedcomun-logo.png`);
+        }
+      }));
+      const xml = new XMLSerializer().serializeToString(clone);
+      const svgBlob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+      const svgUrl = URL.createObjectURL(svgBlob);
+      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const img = new window.Image();
+        img.onload = () => resolve(img);
+        img.onerror = () => reject(new Error("No se pudo rasterizar el SVG"));
+        img.src = svgUrl;
+      });
       const canvas = document.createElement("canvas");
       canvas.width = 1080;
       canvas.height = 1920;
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas no disponible");
-
-      const gradient = ctx.createLinearGradient(0, 0, 1080, 1920);
-      gradient.addColorStop(0, "#080615");
-      gradient.addColorStop(0.55, "#160c31");
-      gradient.addColorStop(1, "#080a22");
-      ctx.fillStyle = gradient;
-      ctx.fillRect(0, 0, 1080, 1920);
-
-      ctx.fillStyle = "#c8a5ff";
-      ctx.font = "700 28px system-ui, sans-serif";
-      ctx.fillText(`EYEDCOMUN · 09 / 09`, 72, 120);
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "800 92px system-ui, sans-serif";
-      ctx.fillText("Wrapped", 72, 240);
-      const yearGrad = ctx.createLinearGradient(72, 250, 520, 360);
-      yearGrad.addColorStop(0, "#a75aff");
-      yearGrad.addColorStop(1, "#5966ff");
-      ctx.fillStyle = yearGrad;
-      ctx.font = "800 140px system-ui, sans-serif";
-      ctx.fillText(String(wrapped.year), 72, 380);
-
-      ctx.fillStyle = "#d6c9e9";
-      ctx.font = "500 34px system-ui, sans-serif";
-      ctx.fillText("Mi año en la comunidad.", 72, 450);
-
-      ctx.fillStyle = "#c8a5ff";
-      ctx.font = "700 26px system-ui, sans-serif";
-      ctx.fillText("MIS ESTADÍSTICAS", 72, 560);
-
-      const cards = [
-        { label: "Mensajes enviados", value: wrapped.stats.messages.toLocaleString("es") },
-        { label: "Horas en voz", value: String(voiceHours) },
-        { label: "Juego favorito", value: story?.favoriteGame || "—" },
-        { label: "Puesto en el servidor", value: wrapped.stats.rank ? `#${wrapped.stats.rank}` : "—" },
-      ];
-      cards.forEach((card, i) => {
-        const x = i % 2 === 0 ? 72 : 560;
-        const y = i < 2 ? 600 : 980;
-        ctx.fillStyle = "rgba(16,11,38,0.88)";
-        ctx.strokeStyle = "rgba(167,90,255,0.55)";
-        ctx.lineWidth = 3;
-        roundRect(ctx, x, y, 448, 320, 28);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#c8a5ff";
-        ctx.font = "600 24px system-ui, sans-serif";
-        ctx.fillText(card.label, x + 36, y + 70);
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "800 54px system-ui, sans-serif";
-        wrapText(ctx, card.value, x + 36, y + 170, 376, 58);
-      });
-
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "700 36px system-ui, sans-serif";
-      ctx.fillText("Gracias por ser parte de EyedComun.", 72, 1680);
-      ctx.fillStyle = "#d6c9e9";
-      ctx.font = "500 28px system-ui, sans-serif";
-      ctx.fillText("Nos vemos en el próximo capítulo.", 72, 1735);
-      ctx.fillStyle = "#9b86c9";
-      ctx.font = "600 22px system-ui, sans-serif";
-      ctx.fillText("EYEDCOMUN WRAPPED", 72, 1840);
-      ctx.fillText(String(wrapped.year), 920, 1840);
+      ctx.drawImage(image, 0, 0, 1080, 1920);
+      URL.revokeObjectURL(svgUrl);
 
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("No se pudo exportar");
@@ -309,9 +280,8 @@ export function WrappedJourney({ wrapped }: Props) {
 
   const onSummary = index === 8;
   const scene = scenes[Math.min(index, 7)];
-  const bgSrc = onSummary
-    ? `/wrapped/animaciones/svg/08_cierre_${mobile ? "mobile" : "desktop"}.svg`
-    : sceneAsset(index, mobile);
+  const bgSrc = sceneAsset(index, mobile);
+  const closing = story?.closing || "Gracias por ser parte de EyedComun.";
 
   return (
     <div className="wrapped-journey" ref={stageRef as never}>
@@ -452,45 +422,21 @@ export function WrappedJourney({ wrapped }: Props) {
         </section>
       ) : (
         <section className={`wj-stage wj-summary-stage ${mobile ? "mobile" : ""}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            className="wj-bg"
-            src={bgSrc}
-            alt=""
-            decoding="async"
-            fetchPriority="high"
-          />
-          <div className="wj-summary-svg reveal">
-            <span className="wj-kicker">EYEDCOMUN · 09 / 09</span>
-            <h1>
-              Wrapped
-              <em>{wrapped.year}</em>
-            </h1>
-            <p className="wj-summary-sub">Mi año en la comunidad.</p>
-            <div className="wj-summary-label">Mis estadísticas</div>
-            <div className="wj-summary-grid">
-              <article>
-                <MessageCircle size={22} />
-                <span>Mensajes enviados</span>
-                <strong>{wrapped.stats.messages.toLocaleString("es")}</strong>
-              </article>
-              <article>
-                <Mic2 size={22} />
-                <span>Horas en voz</span>
-                <strong>{voiceHours}</strong>
-              </article>
-              <article>
-                <Gamepad2 size={22} />
-                <span>Juego favorito</span>
-                <strong>{story?.favoriteGame || "—"}</strong>
-              </article>
-              <article>
-                <Crown size={22} />
-                <span>Puesto en el servidor</span>
-                <strong>{wrapped.stats.rank ? `#${wrapped.stats.rank}` : "—"}</strong>
-              </article>
-            </div>
-            <p className="wj-thanks">{story?.closing || "Gracias por ser parte de EyedComun."}</p>
+          <div className="wj-summary-frame reveal">
+            <WrappedSummaryCard
+              ref={summarySvgRef}
+              year={wrapped.year}
+              displayName={wrapped.user.displayName || wrapped.user.username}
+              avatarUrl={wrapped.user.avatarUrl}
+              serverName={serverName}
+              serverIconUrl={serverIconUrl}
+              messages={wrapped.stats.messages.toLocaleString("es")}
+              voiceHours={String(voiceHours)}
+              favoriteGame={story?.favoriteGame || "—"}
+              rank={wrapped.stats.rank ? `#${wrapped.stats.rank}` : "—"}
+              closing={closing}
+              className="wj-summary-card"
+            />
             <div className="wj-summary-actions">
               <button type="button" className="primary" onClick={() => void shareSummary()}>
                 <Share2 size={16} /> Compartir
@@ -524,43 +470,14 @@ export function WrappedJourney({ wrapped }: Props) {
   );
 }
 
-function roundRect(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
-}
-
-function wrapText(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  x: number,
-  y: number,
-  maxWidth: number,
-  lineHeight: number,
-) {
-  const words = String(text).split(/\s+/);
-  let line = "";
-  let cursorY = y;
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word;
-    if (ctx.measureText(test).width > maxWidth && line) {
-      ctx.fillText(line, x, cursorY);
-      line = word;
-      cursorY += lineHeight;
-    } else {
-      line = test;
-    }
-  }
-  if (line) ctx.fillText(line, x, cursorY);
+async function toDataUrl(src: string) {
+  const response = await fetch(src, { mode: "cors", credentials: "omit" });
+  if (!response.ok) throw new Error("fetch failed");
+  const blob = await response.blob();
+  return await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("read failed"));
+    reader.readAsDataURL(blob);
+  });
 }
