@@ -45,7 +45,7 @@ services:
       EYEDBOT_WS_URL: "${EYEDBOT_WS_URL:?configura una URL WebSocket de EyedBot accesible desde los navegadores}"
       EYEDBOT_API_KEY: "${EYEDBOT_API_KEY}"
       DISCORD_VOICE_INVITE_URL: "${DISCORD_VOICE_INVITE_URL:-}"
-      DB_HOST: mysql
+      DB_HOST: eyedcomun-mysql
       DB_PORT: "3306"
       DB_NAME: eyedcomun
       DB_USER: eyedcomun
@@ -57,8 +57,6 @@ services:
       - "${EYEDCOMUN_DATA_ROOT:-/srv/dev-disk-by-uuid-94f2a4b3-1a12-41f9-b0ee-e78aa049c7ea/SSD512/docker/eyedcomun}/uploads:/app/uploads"
     networks:
       - backend
-      # EyedBot (hostname `eyedbot`) vive en esta red; sin ella falla ENOTFOUND eyedbot.
-      - eyedbot
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 30s
@@ -69,6 +67,3 @@ services:
 networks:
   backend:
     driver: bridge
-  eyedbot:
-    external: true
-    name: eyedbot_eyedbot-net
