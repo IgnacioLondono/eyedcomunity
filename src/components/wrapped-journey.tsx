@@ -5,8 +5,12 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Crown,
   Download,
+  Gamepad2,
   Maximize2,
+  MessageCircle,
+  Mic2,
   Pause,
   Play,
   Share2,
@@ -52,6 +56,16 @@ function formatMonth(month: number | null | undefined) {
   return new Date(2026, month - 1, 1).toLocaleDateString("es", { month: "long" });
 }
 
+function gameMetric(game: { members: number; sessions: number }) {
+  if (game.sessions > 0 && game.members <= 0) {
+    return `${game.sessions.toLocaleString("es")} partidas`;
+  }
+  if (game.sessions > 0) {
+    return `${game.members.toLocaleString("es")} miembros · ${game.sessions.toLocaleString("es")} partidas`;
+  }
+  return `${game.members.toLocaleString("es")} en el servidor`;
+}
+
 export function WrappedJourney({ wrapped }: Props) {
   const story = wrapped.story;
   const voiceHours = Math.round((wrapped.stats.voiceMinutes / 60) * 10) / 10;
@@ -63,6 +77,7 @@ export function WrappedJourney({ wrapped }: Props) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const timerRef = useRef<number>(0);
   const stageRef = useRef<HTMLElement | null>(null);
+  const summaryRef = useRef<HTMLElement | null>(null);
 
   const scenes = useMemo(() => {
     const membersCopy = story?.featuredMembers?.length
@@ -73,9 +88,7 @@ export function WrappedJourney({ wrapped }: Props) {
       : "Los miembros más activos del año aparecerán aquí.";
     const gamesCopy = story?.favoriteGame
       ? `${story.favoriteGame} lidera lo que se juega en la comunidad.`
-      : (story?.games?.[0]?.name
-        ? `${story.games[0].name} se ve mucho en EyedComun.`
-        : "Cuando haya actividad de juegos en Discord, saldrá aquí.");
+      : "Los juegos del servidor se miden con roles y partidas EyedBot del año.";
     return [
       {
         title: "Tu año en EyedComun",
@@ -185,17 +198,73 @@ export function WrappedJourney({ wrapped }: Props) {
     try {
       const canvas = document.createElement("canvas");
       canvas.width = 1080;
-      canvas.height = 1350;
+      canvas.height = 1920;
       const ctx = canvas.getContext("2d");
       if (!ctx) throw new Error("Canvas no disponible");
-      const base = await loadImage("/wrapped/compartir/resumen.png");
-      ctx.drawImage(base, 0, 0, canvas.width, canvas.height);
+
+      const gradient = ctx.createLinearGradient(0, 0, 1080, 1920);
+      gradient.addColorStop(0, "#080615");
+      gradient.addColorStop(0.55, "#160c31");
+      gradient.addColorStop(1, "#080a22");
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, 1080, 1920);
+
+      ctx.fillStyle = "#c8a5ff";
+      ctx.font = "700 28px system-ui, sans-serif";
+      ctx.fillText(`EYEDCOMUN · 09 / 09`, 72, 120);
+
       ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 42px system-ui, sans-serif";
-      ctx.fillText(wrapped.stats.messages.toLocaleString("es"), 250, 700);
-      ctx.fillText(`${voiceHours}`, 730, 700);
-      ctx.fillText(story?.favoriteGame || "—", 250, 880);
-      ctx.fillText(wrapped.stats.rank ? `#${wrapped.stats.rank}` : "—", 740, 880);
+      ctx.font = "800 92px system-ui, sans-serif";
+      ctx.fillText("Wrapped", 72, 240);
+      const yearGrad = ctx.createLinearGradient(72, 250, 520, 360);
+      yearGrad.addColorStop(0, "#a75aff");
+      yearGrad.addColorStop(1, "#5966ff");
+      ctx.fillStyle = yearGrad;
+      ctx.font = "800 140px system-ui, sans-serif";
+      ctx.fillText(String(wrapped.year), 72, 380);
+
+      ctx.fillStyle = "#d6c9e9";
+      ctx.font = "500 34px system-ui, sans-serif";
+      ctx.fillText("Mi año en la comunidad.", 72, 450);
+
+      ctx.fillStyle = "#c8a5ff";
+      ctx.font = "700 26px system-ui, sans-serif";
+      ctx.fillText("MIS ESTADÍSTICAS", 72, 560);
+
+      const cards = [
+        { label: "Mensajes enviados", value: wrapped.stats.messages.toLocaleString("es") },
+        { label: "Horas en voz", value: String(voiceHours) },
+        { label: "Juego favorito", value: story?.favoriteGame || "—" },
+        { label: "Puesto en el servidor", value: wrapped.stats.rank ? `#${wrapped.stats.rank}` : "—" },
+      ];
+      cards.forEach((card, i) => {
+        const x = i % 2 === 0 ? 72 : 560;
+        const y = i < 2 ? 600 : 980;
+        ctx.fillStyle = "rgba(16,11,38,0.88)";
+        ctx.strokeStyle = "rgba(167,90,255,0.55)";
+        ctx.lineWidth = 3;
+        roundRect(ctx, x, y, 448, 320, 28);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#c8a5ff";
+        ctx.font = "600 24px system-ui, sans-serif";
+        ctx.fillText(card.label, x + 36, y + 70);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "800 54px system-ui, sans-serif";
+        wrapText(ctx, card.value, x + 36, y + 170, 376, 58);
+      });
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "700 36px system-ui, sans-serif";
+      ctx.fillText("Gracias por ser parte de EyedComun.", 72, 1680);
+      ctx.fillStyle = "#d6c9e9";
+      ctx.font = "500 28px system-ui, sans-serif";
+      ctx.fillText("Nos vemos en el próximo capítulo.", 72, 1735);
+      ctx.fillStyle = "#9b86c9";
+      ctx.font = "600 22px system-ui, sans-serif";
+      ctx.fillText("EYEDCOMUN WRAPPED", 72, 1840);
+      ctx.fillText(String(wrapped.year), 920, 1840);
+
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
       if (!blob) throw new Error("No se pudo exportar");
       const file = new File([blob], `eyed-wrapped-${wrapped.year}.png`, { type: "image/png" });
@@ -222,6 +291,7 @@ export function WrappedJourney({ wrapped }: Props) {
 
   const onSummary = index === 8;
   const scene = scenes[Math.min(index, 7)];
+  const games = story?.games || [];
 
   return (
     <div className="wrapped-journey" ref={stageRef as never}>
@@ -291,15 +361,29 @@ export function WrappedJourney({ wrapped }: Props) {
                 ))}
               </ul>
             ) : null}
-            {index === 4 && story?.games?.length ? (
-              <ul className="wj-games">
-                {story.games.slice(0, 4).map((game) => (
-                  <li key={game.name}>
-                    <strong>{game.name}</strong>
-                    <span>{game.players} ahora</span>
-                  </li>
-                ))}
-              </ul>
+            {index === 4 ? (
+              games.length ? (
+                <ul className="wj-game-grid">
+                  {games.slice(0, 4).map((game) => (
+                    <li key={game.key || game.name} className={game.mine ? "mine" : ""}>
+                      <div className="wj-game-icon">
+                        {game.icon ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={game.icon} alt="" />
+                        ) : (
+                          <Gamepad2 size={22} />
+                        )}
+                      </div>
+                      <div className="wj-game-meta">
+                        <strong>{game.name}</strong>
+                        <small>{gameMetric(game)}</small>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="wj-empty-note">Aún no hay roles de juegos o partidas EyedBot registradas este año.</p>
+              )
             ) : null}
             {index === 5 && (
               <div className="wj-growth">
@@ -318,33 +402,44 @@ export function WrappedJourney({ wrapped }: Props) {
           </div>
         </section>
       ) : (
-        <section className="wj-summary">
-          <div className="wj-summary-card">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/wrapped/compartir/resumen.png" alt={`Resumen Wrapped ${wrapped.year}`} />
-            <div className="wj-summary-overlay">
-              <div>
-                <span>Mensajes</span>
+        <section className={`wj-stage wj-summary-stage ${mobile ? "mobile" : ""}`} ref={summaryRef as never}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            className="wj-bg"
+            src={`/wrapped/animaciones/svg/08_cierre_${mobile ? "mobile" : "desktop"}.svg`}
+            alt=""
+          />
+          <div className="wj-summary-svg reveal">
+            <span className="wj-kicker">EYEDCOMUN · 09 / 09</span>
+            <h1>
+              Wrapped
+              <em>{wrapped.year}</em>
+            </h1>
+            <p className="wj-summary-sub">Mi año en la comunidad.</p>
+            <div className="wj-summary-label">Mis estadísticas</div>
+            <div className="wj-summary-grid">
+              <article>
+                <MessageCircle size={22} />
+                <span>Mensajes enviados</span>
                 <strong>{wrapped.stats.messages.toLocaleString("es")}</strong>
-              </div>
-              <div>
+              </article>
+              <article>
+                <Mic2 size={22} />
                 <span>Horas en voz</span>
                 <strong>{voiceHours}</strong>
-              </div>
-              <div>
+              </article>
+              <article>
+                <Gamepad2 size={22} />
                 <span>Juego favorito</span>
                 <strong>{story?.favoriteGame || "—"}</strong>
-              </div>
-              <div>
-                <span>Puesto</span>
+              </article>
+              <article>
+                <Crown size={22} />
+                <span>Puesto en el servidor</span>
                 <strong>{wrapped.stats.rank ? `#${wrapped.stats.rank}` : "—"}</strong>
-              </div>
+              </article>
             </div>
-          </div>
-          <div className="wj-summary-copy">
-            <h2>Wrapped {wrapped.year}</h2>
-            <p>Mi año en la comunidad · {wrapped.user.displayName}</p>
-            <p className="wj-thanks">{story?.closing}</p>
+            <p className="wj-thanks">{story?.closing || "Gracias por ser parte de EyedComun."}</p>
             <div className="wj-summary-actions">
               <button type="button" className="primary" onClick={() => void shareSummary()}>
                 <Share2 size={16} /> Compartir
@@ -391,11 +486,43 @@ export function WrappedJourney({ wrapped }: Props) {
   );
 }
 
-function loadImage(src: string) {
-  return new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new window.Image();
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("No se pudo cargar la plantilla"));
-    image.src = src;
-  });
+function roundRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function wrapText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  x: number,
+  y: number,
+  maxWidth: number,
+  lineHeight: number,
+) {
+  const words = String(text).split(/\s+/);
+  let line = "";
+  let cursorY = y;
+  for (const word of words) {
+    const test = line ? `${line} ${word}` : word;
+    if (ctx.measureText(test).width > maxWidth && line) {
+      ctx.fillText(line, x, cursorY);
+      line = word;
+      cursorY += lineHeight;
+    } else {
+      line = test;
+    }
+  }
+  if (line) ctx.fillText(line, x, cursorY);
 }

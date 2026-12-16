@@ -187,8 +187,13 @@ const wrappedStorySchema = z.object({
     rank: z.number().int().positive(),
   })),
   games: z.array(z.object({
+    key: z.string(),
     name: z.string(),
-    players: nonNegative,
+    icon: z.string().nullable(),
+    members: nonNegative,
+    sessions: nonNegative,
+    mine: z.boolean().optional(),
+    source: z.string().optional(),
   })),
   favoriteGame: z.string().nullable(),
   growth: z.object({

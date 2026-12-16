@@ -301,7 +301,15 @@ export type CommunityWrappedStory = {
     xpEarned: number;
     rank: number;
   }>;
-  games: Array<{ name: string; players: number }>;
+  games: Array<{
+    key: string;
+    name: string;
+    icon: string | null;
+    members: number;
+    sessions: number;
+    mine?: boolean;
+    source?: string;
+  }>;
   favoriteGame: string | null;
   growth: {
     memberCount: number;
