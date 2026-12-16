@@ -34,6 +34,7 @@ import {
   ROOM_DESTINATIONS,
   ROOM_ID,
   interactionMode,
+  listInteractions,
   listSeats,
   roomMap,
   voiceStandPosition,
@@ -1548,6 +1549,24 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         socket = new WebSocket(target);
         socket.addEventListener("open", () => {
           stateRef.current.wsReady = true;
+          // Tras un corte de WS, poses de agua/baño suelen quedar “pegadas” en el sólido.
+          const s = stateRef.current;
+          const modeKind = s.mode?.kind;
+          if (modeKind && ["bath", "swim", "toilet", "shower"].includes(modeKind)) {
+            const exit = s.mode
+              ? listInteractions().find((item) => item.id === s.mode?.id)
+              : null;
+            if (exit) {
+              s.x = exit.ax;
+              s.y = exit.ay;
+            } else {
+              s.x = roomMap.spawn.x;
+              s.y = roomMap.spawn.y;
+            }
+            s.mode = null;
+            s.sitting = null;
+            s.route = [];
+          }
           sendMove();
         });
         socket.addEventListener("message", (event) => {
