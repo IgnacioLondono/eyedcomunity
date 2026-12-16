@@ -416,6 +416,15 @@ export function getEyedBotUrl(path: string) {
   return `${baseUrl}${path}`;
 }
 
+async function sleep(ms: number) {
+  await new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isRetryableEyedBotError(error: unknown) {
+  if (!(error instanceof EyedBotApiError)) return false;
+  return error.status === 502 || error.status === 503 || error.status === 504 || error.code === "EYEDBOT_UNAVAILABLE";
+}
+
 export async function eyedBotRequest<T>(path: string, options: RequestOptions<T>): Promise<T> {
   const method = options.method ?? "GET";
   const body = options.body === undefined ? "" : JSON.stringify(options.body);
@@ -424,47 +433,59 @@ export async function eyedBotRequest<T>(path: string, options: RequestOptions<T>
     const cached = readGetCache<T>(cacheKey);
     if (cached) return cached;
   }
-  const signed = buildCommunitySignedHeaders({ method, path, body, userId: options.userId });
-  const response = await fetch(getEyedBotUrl(path), {
-    method,
-    headers: {
-      ...signed,
-      Accept: "application/json",
-      ...(body ? { "Content-Type": "application/json" } : {}),
-      ...options.headers,
-    },
-    body: body || undefined,
-    cache: "no-store",
-    signal: AbortSignal.timeout(options.timeoutMs ?? 12_000),
-  }).catch((error) => {
-    throw new EyedBotApiError(
-      error instanceof Error ? error.message : "EyedBot no está disponible",
-      503,
-      "EYEDBOT_UNAVAILABLE",
-    );
-  });
 
-  const payload = await response.json().catch(() => null);
-  if (!response.ok) {
-    const parsed = z.object({
-      error: z.union([z.string(), z.object({ code: z.string(), message: z.string() })]).optional(),
-      requestId: z.string().optional(),
-    }).safeParse(payload);
-    const error = parsed.success ? parsed.data.error : undefined;
-    throw new EyedBotApiError(
-      typeof error === "string" ? error : error?.message || "No se pudo consultar EyedBot",
-      response.status,
-      typeof error === "object" ? error.code : "EYEDBOT_REQUEST_FAILED",
-      parsed.success ? parsed.data.requestId : undefined,
-    );
+  const attempts = method === "GET" ? 3 : 1;
+  let lastError: unknown = null;
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    try {
+      const signed = buildCommunitySignedHeaders({ method, path, body, userId: options.userId });
+      const response = await fetch(getEyedBotUrl(path), {
+        method,
+        headers: {
+          ...signed,
+          Accept: "application/json",
+          ...(body ? { "Content-Type": "application/json" } : {}),
+          ...options.headers,
+        },
+        body: body || undefined,
+        cache: "no-store",
+        signal: AbortSignal.timeout(options.timeoutMs ?? 12_000),
+      }).catch((error) => {
+        throw new EyedBotApiError(
+          error instanceof Error ? error.message : "EyedBot no está disponible",
+          503,
+          "EYEDBOT_UNAVAILABLE",
+        );
+      });
+
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const parsed = z.object({
+          error: z.union([z.string(), z.object({ code: z.string(), message: z.string() })]).optional(),
+          requestId: z.string().optional(),
+        }).safeParse(payload);
+        const error = parsed.success ? parsed.data.error : undefined;
+        throw new EyedBotApiError(
+          typeof error === "string" ? error : error?.message || "No se pudo consultar EyedBot",
+          response.status,
+          typeof error === "object" ? error.code : "EYEDBOT_REQUEST_FAILED",
+          parsed.success ? parsed.data.requestId : undefined,
+        );
+      }
+      const parsed = options.schema.safeParse(payload);
+      if (!parsed.success) {
+        console.error("Contrato inválido de EyedBot", { path, issues: parsed.error.issues });
+        throw new EyedBotApiError("EyedBot devolvió una respuesta incompatible", 502, "INVALID_UPSTREAM_RESPONSE");
+      }
+      if (cacheKey) writeGetCache(cacheKey, parsed.data);
+      return parsed.data;
+    } catch (error) {
+      lastError = error;
+      if (attempt >= attempts || !isRetryableEyedBotError(error)) break;
+      await sleep(250 * attempt);
+    }
   }
-  const parsed = options.schema.safeParse(payload);
-  if (!parsed.success) {
-    console.error("Contrato inválido de EyedBot", { path, issues: parsed.error.issues });
-    throw new EyedBotApiError("EyedBot devolvió una respuesta incompatible", 502, "INVALID_UPSTREAM_RESPONSE");
-  }
-  if (cacheKey) writeGetCache(cacheKey, parsed.data);
-  return parsed.data;
+  throw lastError;
 }
 
 function userPath(userId: string) {

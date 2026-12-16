@@ -16,9 +16,23 @@ export default async function LobbyPage() {
     members = await getCommunityMembers(userId);
   } catch (error) {
     if (error instanceof EyedBotApiError && error.status === 403) redirect("/access-denied");
+    // Un reintento explícito tras fallos transitorios del bot.
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      members = await getCommunityMembers(userId);
+    } catch (retryError) {
+      if (retryError instanceof EyedBotApiError && retryError.status === 403) redirect("/access-denied");
+    }
   }
 
-  if (!members) return <div className="empty-card"><h1>El lobby no está disponible</h1><p>Inténtalo nuevamente en unos minutos.</p></div>;
+  if (!members) {
+    return (
+      <div className="empty-card">
+        <h1>El lobby no está disponible</h1>
+        <p>EyedBot tardó en responder. Recarga en unos segundos.</p>
+      </div>
+    );
+  }
 
   try {
     const bannerColors = await getBannerColorsBatch(members.map((member) => member.id));

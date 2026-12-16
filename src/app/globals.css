@@ -903,7 +903,7 @@ button { font: inherit; }
   background: linear-gradient(95deg, #a75aff, #5966ff); background-clip: text;
   -webkit-text-fill-color: transparent;
 }
-.wj-members, .wj-achievements, .wj-game-grid { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .55rem; }
+.wj-members, .wj-game-grid { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .55rem; }
 .wj-members li {
   display: flex; align-items: center; justify-content: flex-start; gap: .75rem;
   background: rgba(16, 11, 38, .72); border: 1px solid rgba(167, 90, 255, .28);
@@ -949,32 +949,54 @@ button { font: inherit; }
   font-weight: 700;
 }
 .wj-games-block .wj-game-grid { margin-top: 0; }
+.wj-copy-wide {
+  max-width: min(72%, 720px) !important;
+}
+.wj-stage.mobile .wj-copy-wide {
+  max-width: none !important;
+}
 .wj-achievements {
-  max-width: min(100%, 480px);
-  max-height: min(48vh, 360px);
-  overflow: auto;
+  list-style: none;
+  margin: .9rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .55rem .65rem;
+  max-width: none;
+  overflow: visible;
+  pointer-events: auto;
 }
 .wj-achievements li {
   display: grid;
-  grid-template-columns: 40px 1fr;
-  gap: .7rem;
+  grid-template-columns: 34px 1fr;
+  gap: .55rem;
   align-items: start;
+  min-height: 0;
   background: rgba(16, 11, 38, .82);
   border: 1px solid rgba(167, 90, 255, .35);
   border-radius: 14px;
-  padding: .65rem .75rem;
+  padding: .55rem .65rem;
 }
 .wj-ach-icon {
-  width: 40px; height: 40px; display: grid; place-items: center;
-  border-radius: 12px; color: #c8a5ff;
+  width: 34px; height: 34px; display: grid; place-items: center;
+  border-radius: 10px; color: #c8a5ff;
   background: rgba(167, 90, 255, .16);
 }
 .wj-achievements li.accent-cyan .wj-ach-icon { color: #7fd4ff; background: rgba(89, 180, 255, .16); }
 .wj-achievements li.accent-amber .wj-ach-icon { color: #ffd27a; background: rgba(255, 190, 80, .16); }
 .wj-achievements li.accent-rose .wj-ach-icon { color: #ff9ec4; background: rgba(255, 120, 170, .16); }
-.wj-achievements strong { display: block; font-size: .92rem; line-height: 1.2; }
-.wj-achievements small { display: block; color: #c0b1df; font-size: .74rem; margin-top: .2rem; line-height: 1.35; }
-.wj-achievements em { display: block; font-style: normal; color: #9b86c9; font-size: .68rem; margin-top: .35rem; }
+.wj-achievements strong {
+  display: block; font-size: .82rem; line-height: 1.15;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.wj-achievements small {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+  overflow: hidden; color: #c0b1df; font-size: .68rem; margin-top: .15rem; line-height: 1.3;
+}
+.wj-achievements em { display: block; font-style: normal; color: #9b86c9; font-size: .62rem; margin-top: .25rem; }
+@media (max-width: 720px) {
+  .wj-achievements { grid-template-columns: 1fr 1fr; }
+}
 .wj-growth {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin-top: 1rem;
 }

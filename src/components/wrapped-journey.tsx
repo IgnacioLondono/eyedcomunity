@@ -328,7 +328,7 @@ export function WrappedJourney({
             decoding="async"
             fetchPriority="high"
           />
-          <div key={`copy-${index}`} className="wj-copy reveal">
+          <div key={`copy-${index}`} className={`wj-copy reveal${index === 6 ? " wj-copy-wide" : ""}`}>
             <span className="wj-kicker">
               EYEDCOMUN · {String(index + 1).padStart(2, "0")} / 09
             </span>
@@ -417,15 +417,15 @@ export function WrappedJourney({
             {index === 6 ? (
               story?.achievements?.length ? (
                 <ul className="wj-achievements">
-                  {story.achievements.slice(0, 6).map((item, i) => (
+                  {story.achievements.slice(0, 8).map((item, i) => (
                     <li key={item.id} className={`accent-${["violet", "cyan", "amber", "rose"][i % 4]}`}>
-                      <span className="wj-ach-icon"><Trophy size={18} /></span>
+                      <span className="wj-ach-icon"><Trophy size={16} /></span>
                       <div>
-                        <strong>{item.title}</strong>
-                        {item.description ? <small>{item.description}</small> : null}
+                        <strong title={item.title}>{item.title}</strong>
+                        {item.description ? <small title={item.description}>{item.description}</small> : null}
                         <em>
                           {item.rewardXp
-                            ? `Desbloqueado · +${item.rewardXp.toLocaleString("es")} XP`
+                            ? `+${item.rewardXp.toLocaleString("es")} XP`
                             : "Desbloqueado"}
                         </em>
                       </div>
