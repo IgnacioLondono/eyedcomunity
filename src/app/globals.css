@@ -949,10 +949,32 @@ button { font: inherit; }
   font-weight: 700;
 }
 .wj-games-block .wj-game-grid { margin-top: 0; }
-.wj-achievements li {
-  background: rgba(16, 11, 38, .72); border: 1px solid rgba(89, 102, 255, .28);
-  border-radius: 12px; padding: .55rem .75rem; font-weight: 600;
+.wj-achievements {
+  max-width: min(100%, 480px);
+  max-height: min(48vh, 360px);
+  overflow: auto;
 }
+.wj-achievements li {
+  display: grid;
+  grid-template-columns: 40px 1fr;
+  gap: .7rem;
+  align-items: start;
+  background: rgba(16, 11, 38, .82);
+  border: 1px solid rgba(167, 90, 255, .35);
+  border-radius: 14px;
+  padding: .65rem .75rem;
+}
+.wj-ach-icon {
+  width: 40px; height: 40px; display: grid; place-items: center;
+  border-radius: 12px; color: #c8a5ff;
+  background: rgba(167, 90, 255, .16);
+}
+.wj-achievements li.accent-cyan .wj-ach-icon { color: #7fd4ff; background: rgba(89, 180, 255, .16); }
+.wj-achievements li.accent-amber .wj-ach-icon { color: #ffd27a; background: rgba(255, 190, 80, .16); }
+.wj-achievements li.accent-rose .wj-ach-icon { color: #ff9ec4; background: rgba(255, 120, 170, .16); }
+.wj-achievements strong { display: block; font-size: .92rem; line-height: 1.2; }
+.wj-achievements small { display: block; color: #c0b1df; font-size: .74rem; margin-top: .2rem; line-height: 1.35; }
+.wj-achievements em { display: block; font-style: normal; color: #9b86c9; font-size: .68rem; margin-top: .35rem; }
 .wj-growth {
   display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .6rem; margin-top: 1rem;
 }

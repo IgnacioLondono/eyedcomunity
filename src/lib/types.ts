@@ -339,6 +339,7 @@ export type CommunityWrappedStory = {
     id: string;
     title: string;
     description: string;
+    rewardXp?: number;
     unlockedAt: string | null;
   }>;
   achievementsCopy: string;

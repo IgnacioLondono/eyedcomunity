@@ -11,6 +11,7 @@ import {
   Pause,
   Play,
   Share2,
+  Trophy,
   Volume2,
   VolumeX,
 } from "lucide-react";
@@ -113,9 +114,11 @@ export function WrappedJourney({
           || `${wrapped.stats.activeDays} días activos y ranking #${wrapped.stats.rank || "—"}.`,
       },
       {
-        title: "Nuestros logros",
+        title: "Tus logros",
         text: story?.achievementsCopy
-          || (wrapped.highlights[0] || "La comunidad sigue sumando logros."),
+          || (story?.achievements?.length
+            ? `Desbloqueaste ${story.achievements.length} logros en tu perfil.`
+            : "Los logros de tu perfil aparecerán aquí cuando los desbloquees."),
       },
       {
         title: "Gracias por estar aquí",
@@ -411,12 +414,27 @@ export function WrappedJourney({
                 <div><strong>{formatMonth(story?.growth.peakMonth)}</strong><span>mes pico</span></div>
               </div>
             )}
-            {index === 6 && story?.achievements?.length ? (
-              <ul className="wj-achievements">
-                {story.achievements.slice(0, 4).map((item) => (
-                  <li key={item.id}>{item.title}</li>
-                ))}
-              </ul>
+            {index === 6 ? (
+              story?.achievements?.length ? (
+                <ul className="wj-achievements">
+                  {story.achievements.slice(0, 6).map((item, i) => (
+                    <li key={item.id} className={`accent-${["violet", "cyan", "amber", "rose"][i % 4]}`}>
+                      <span className="wj-ach-icon"><Trophy size={18} /></span>
+                      <div>
+                        <strong>{item.title}</strong>
+                        {item.description ? <small>{item.description}</small> : null}
+                        <em>
+                          {item.rewardXp
+                            ? `Desbloqueado · +${item.rewardXp.toLocaleString("es")} XP`
+                            : "Desbloqueado"}
+                        </em>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="wj-empty-note">Aún no hay logros desbloqueados en tu perfil.</p>
+              )
             ) : null}
           </div>
         </section>
