@@ -141,14 +141,15 @@ function actionIconFor(kind: string): LucideIcon {
 }
 
 function visibleLivePeers(peers: LivePeer[], inVoice: boolean, focusChannelId?: string | null): LivePeer[] {
-  // En llamada: solo gente de tu canal Discord (mapa + lista).
-  // Fuera de llamada: solo presencia Rooms (sin fantasmas de voz).
+  // Quien está EN Rooms (WS/presencia) siempre se ve.
+  // Los fantasmas Discord (voiceOnly) solo si compartes canal.
+  // Antes, en llamada se ocultaban peers reales sin flag inVoice → parpadeo / “no se ve”.
   if (inVoice) {
-    return peers.filter((peer) => (
-      peer.inVoice
-      || peer.voiceOnly
-      || (Boolean(focusChannelId) && peer.channelId === focusChannelId)
-    ));
+    return peers.filter((peer) => {
+      if (!peer.voiceOnly) return true;
+      return peer.inVoice
+        || (Boolean(focusChannelId) && peer.channelId === focusChannelId);
+    });
   }
   return peers.filter((peer) => !peer.voiceOnly);
 }
@@ -437,9 +438,38 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       });
     };
 
+    const insideSolid = (x: number, y: number, object: { x: number; y: number; w: number; h: number }) => (
+      x > object.x - 8 && x < object.x + object.w + 8 && y > object.y - 8 && y < object.y + object.h + 8
+    );
+
+    /** Si quedas dentro de un sólido (piscina/bañera) sin pose activa, te saca al punto de aproximación. */
+    const ejectIfStuck = () => {
+      const s = stateRef.current;
+      if (s.sitting) return;
+      if (s.mode && (s.mode.kind === "swim" || interactionMode(s.mode.kind) === "pose")) return;
+      if (free(s.x, s.y)) return;
+      const trapped = roomMap.objects.find((object) => object.solid && insideSolid(s.x, s.y, object));
+      if (!trapped) {
+        const q = pt(nearest(s.x, s.y));
+        s.x = q.x;
+        s.y = q.y;
+        return;
+      }
+      const exit = trapped.interaction
+        ? pt(nearest(trapped.interaction.ax, trapped.interaction.ay))
+        : pt(nearest(trapped.x + trapped.w / 2, trapped.y + trapped.h + 24));
+      s.x = exit.x;
+      s.y = exit.y;
+      s.mode = null;
+      s.sitting = null;
+    };
+
     const stand = () => {
       const s = stateRef.current;
-      if (!s.sitting && !s.mode) return;
+      if (!s.sitting && !s.mode) {
+        ejectIfStuck();
+        return;
+      }
       const anchor = s.sitting || (s.mode
         ? actions.find((item) => item.id === s.mode?.id)
         : null);
@@ -450,15 +480,14 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
       s.sitting = null;
       s.mode = null;
+      ejectIfStuck();
       say("Te has levantado.");
       (window as unknown as { __eyedRoomsFlush?: () => void }).__eyedRoomsFlush?.();
     };
 
     const go = (x: number, y: number, cb: null | (() => void) = null) => {
-      if (stateRef.current.mode?.kind !== "swim") stand();
-      else {
-        stateRef.current.mode = null;
-      }
+      // Siempre salir de poses/swim al caminar con click; no dejar el cuerpo dentro del sólido.
+      stand();
       const a = nearest(stateRef.current.x, stateRef.current.y);
       const b = nearest(x, y);
       if (a < 0 || b < 0) return;
@@ -662,6 +691,8 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
       if (free(X, s.y)) s.x = X;
       if (free(s.x, Y)) s.y = Y;
+      // Si el modo swim se perdió estando dentro, salir del sólido.
+      ejectIfStuck();
     };
 
     const screenToWorld = (clientX: number, clientY: number) => {
@@ -855,6 +886,15 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       }
 
       const seated = peer.sitting || ["bath", "swim", "toilet", "shower", "sleep"].includes(peer.modeKind || "");
+      const inWater = peer.modeKind === "swim" || peer.modeKind === "bath";
+      // En agua el cuerpo base se ve diminuto frente a la piscina/bañera: dibujar más grande.
+      const bodyScale = inWater ? 1.45 : 1;
+      if (bodyScale !== 1) {
+        ctx.save();
+        ctx.translate(peer.x, peer.y);
+        ctx.scale(bodyScale, bodyScale);
+        ctx.translate(-peer.x, -peer.y);
+      }
       drawDirectionalAvatar(ctx, {
         x: peer.x,
         y: peer.y,
@@ -866,11 +906,12 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
         color: peer.self ? "#7254b1" : "#80b5d9",
         time,
       });
+      if (bodyScale !== 1) ctx.restore();
 
       // Foto Discord centrada en la cabeza (mismo centro que el anillo).
       const headCx = peer.x;
-      const headCy = peer.y - 24;
-      const headR = 12;
+      const headCy = peer.y - 24 * bodyScale;
+      const headR = 12 * bodyScale;
       const avatar = getAvatar(peer.image);
       if (avatar?.complete && avatar.naturalWidth && peer.pose !== "recline") {
         ctx.save();
@@ -1036,6 +1077,9 @@ export function RoomsClient({ viewer, discordVoiceUrl, wsUrl }: Props) {
       } else {
         s.walking = false;
       }
+
+      // Auto-rescate si un peer local quedó atrapado en sólido sin pose (p. ej. piscina).
+      if (!s.walking && !s.route.length) ejectIfStuck();
 
       s.nearby = localActions().slice(0, 4);
       publishNearby();
