@@ -219,47 +219,62 @@ export function WrappedJourney({
     }
   }
 
+  async function exportSummaryPng() {
+    const svg = summarySvgRef.current;
+    if (!svg) throw new Error("Resumen no listo");
+    const clone = svg.cloneNode(true) as SVGSVGElement;
+    clone.setAttribute("width", "1080");
+    clone.setAttribute("height", "1920");
+    const images = [...clone.querySelectorAll("image")];
+    await Promise.all(images.map(async (node) => {
+      const href = node.getAttribute("href") || node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+      if (!href) return;
+      const absolute = href.startsWith("/") ? `${window.location.origin}${href}` : href;
+      try {
+        const dataUrl = await toDataUrl(absolute);
+        node.setAttribute("href", dataUrl);
+        node.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
+      } catch {
+        node.setAttribute("href", `${window.location.origin}/eyedcomun-logo.png`);
+      }
+    }));
+    const xml = new XMLSerializer().serializeToString(clone);
+    const svgBlob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
+    const svgUrl = URL.createObjectURL(svgBlob);
+    const image = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const img = new window.Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("No se pudo rasterizar el SVG"));
+      img.src = svgUrl;
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = 1080;
+    canvas.height = 1920;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Canvas no disponible");
+    ctx.drawImage(image, 0, 0, 1080, 1920);
+    URL.revokeObjectURL(svgUrl);
+
+    const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    if (!blob) throw new Error("No se pudo exportar");
+    return new File([blob], `eyed-wrapped-${wrapped.year}.png`, { type: "image/png" });
+  }
+
+  async function downloadSummaryFile(file: File) {
+    const url = URL.createObjectURL(file);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = file.name;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+  }
+
   async function shareSummary() {
     setStatus("");
     try {
-      const svg = summarySvgRef.current;
-      if (!svg) throw new Error("Resumen no listo");
-      const clone = svg.cloneNode(true) as SVGSVGElement;
-      clone.setAttribute("width", "1080");
-      clone.setAttribute("height", "1920");
-      const images = [...clone.querySelectorAll("image")];
-      await Promise.all(images.map(async (node) => {
-        const href = node.getAttribute("href") || node.getAttributeNS("http://www.w3.org/1999/xlink", "href");
-        if (!href) return;
-        const absolute = href.startsWith("/") ? `${window.location.origin}${href}` : href;
-        try {
-          const dataUrl = await toDataUrl(absolute);
-          node.setAttribute("href", dataUrl);
-          node.removeAttributeNS("http://www.w3.org/1999/xlink", "href");
-        } catch {
-          node.setAttribute("href", `${window.location.origin}/eyedcomun-logo.png`);
-        }
-      }));
-      const xml = new XMLSerializer().serializeToString(clone);
-      const svgBlob = new Blob([xml], { type: "image/svg+xml;charset=utf-8" });
-      const svgUrl = URL.createObjectURL(svgBlob);
-      const image = await new Promise<HTMLImageElement>((resolve, reject) => {
-        const img = new window.Image();
-        img.onload = () => resolve(img);
-        img.onerror = () => reject(new Error("No se pudo rasterizar el SVG"));
-        img.src = svgUrl;
-      });
-      const canvas = document.createElement("canvas");
-      canvas.width = 1080;
-      canvas.height = 1920;
-      const ctx = canvas.getContext("2d");
-      if (!ctx) throw new Error("Canvas no disponible");
-      ctx.drawImage(image, 0, 0, 1080, 1920);
-      URL.revokeObjectURL(svgUrl);
-
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
-      if (!blob) throw new Error("No se pudo exportar");
-      const file = new File([blob], `eyed-wrapped-${wrapped.year}.png`, { type: "image/png" });
+      const file = await exportSummaryPng();
       if (navigator.canShare?.({ files: [file] })) {
         await navigator.share({
           title: `Eyed Wrapped ${wrapped.year}`,
@@ -268,16 +283,30 @@ export function WrappedJourney({
         });
         return;
       }
-      const url = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = file.name;
-      anchor.click();
-      URL.revokeObjectURL(url);
-      setStatus("Resumen descargado.");
+      if (navigator.share) {
+        await navigator.share({
+          title: `Eyed Wrapped ${wrapped.year}`,
+          text: `Mi Wrapped ${wrapped.year} en EyedComun`,
+          url: window.location.href,
+        });
+        return;
+      }
+      await downloadSummaryFile(file);
+      setStatus("No hay compartir en este dispositivo; se descargó el resumen.");
     } catch (error) {
       if (error instanceof Error && error.name === "AbortError") return;
       setStatus(error instanceof Error ? error.message : "No se pudo compartir");
+    }
+  }
+
+  async function downloadSummary() {
+    setStatus("");
+    try {
+      const file = await exportSummaryPng();
+      await downloadSummaryFile(file);
+      setStatus("Resumen descargado.");
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : "No se pudo descargar");
     }
   }
 
@@ -459,7 +488,7 @@ export function WrappedJourney({
               <button type="button" className="primary" onClick={() => void shareSummary()}>
                 <Share2 size={16} /> Compartir
               </button>
-              <button type="button" onClick={() => void shareSummary()}>
+              <button type="button" onClick={() => void downloadSummary()}>
                 <Download size={16} /> Descargar
               </button>
             </div>
